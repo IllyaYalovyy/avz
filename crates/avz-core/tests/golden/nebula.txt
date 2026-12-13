@@ -1,6 +1,6 @@
 # Golden frame hashes for the `nebula` preset, seed 1337, synthetic features.
 # sha256 of the RGBA bytes of a 320x180 software-adapter render.
 # Regenerate: AVZ_UPDATE_GOLDEN=1 cargo test -p avz-core --test golden_frames
-0 ba2d224132ba51ad8b6a239a5119e476b8ef6b7fa736ae7bb1167121e104b389
-10 dc345ceedcd74d471e9a39b4de213e055b624eb77e48af551cabd38e963f492e
-100 6bf137bfbcf7b7ae5a1f88769b6e6958a35a3fac34477e8f592998babd5bff30
+0 4867d279320e2bc830b8dbc57f420da80ca68dc055a087976801166573ddb19a
+10 8073cb29d5d561b907c1fc43afa157beac6402aa336c5f0b1754db4b1337cda2
+100 642a14be66685c6b6932deac4dc7ae52544d9cc955de303dbdc30bf13ff3d78b

@@ -814,3 +814,43 @@ test_update
 manager_returns_true
 component_renders
 ```
+
+## Curated preset visual review (RFC-003)
+
+Hashes detect unintended changes; they do not certify visual quality. Generate
+an actual software-rendered gallery before accepting shader changes:
+
+```bash
+cargo test -p avz-core --test golden_frames dump_preset_gallery -- --ignored
+```
+
+The default output is `target/preset-gallery/`, at 640×360 with seed 1337,
+synthetic audio features and frame 100. Feedback warms up from frame zero.
+For a 1080p review over your own artwork:
+
+```bash
+AVZ_GALLERY_HD=1 AVZ_GALLERY_PALETTE=glacier \
+AVZ_GALLERY_BACKGROUND="$PWD/cover.png" \
+AVZ_GALLERY_DIR="$PWD/target/preset-gallery-artwork" \
+cargo test -p avz-core --test golden_frames dump_preset_gallery -- --ignored
+```
+
+Use absolute paths for the environment options: Cargo runs integration tests
+from the crate directory. Review more than the gallery: render an excerpt with
+`--bg` and another with `--set background.video=...`, examine motion, and inspect
+encoded frames. Include a bright palette, silence, and a dense passage.
+
+`curated_defaults_preserve_background_and_highlight_headroom` tests loud,
+repeated-hit input in ember and mono: every preset remains visible, leaves more
+than half the frame below 25% coverage, and clips no color channel.
+`bass_perturbations_remain_small_late_in_a_song` checks the pulse/nebula clock
+regression at one second and one hour. Existing tests check that every parameter
+changes pixels, ribbons follow the spectrum, and backgrounds remain visible.
+Only regenerate goldens after inspecting the intended visual changes.
+
+Spectrum-overlay regressions additionally hold every scalar audio feature fixed
+while moving spectrum energy from bass to treble. They verify spatial frequency
+mapping for all five styles, fully transparent silence and zero opacity, exact
+panel bounds at top-left/center/bottom-right, and the radial display's clear
+center. These protect image/video backgrounds rather than judging the overlay
+only against a flat palette canvas.

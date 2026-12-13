@@ -1,6 +1,6 @@
 # Golden frame hashes for the `halo` preset, seed 1337, synthetic features.
 # sha256 of the RGBA bytes of a 320x180 software-adapter render.
 # Regenerate: AVZ_UPDATE_GOLDEN=1 cargo test -p avz-core --test golden_frames
-0 f3ff7b21468196cf7983358d6e7a92a3d009dcce410f71688657377e10e6728f
-10 b91ccf153889371a18d7877b6d693ffb5002f9263d2e9fdb5039c306bfcbfd7d
-100 15a4e05156a80724acd1289da16b6c64b2553d58597d230c5944a3306682d9cc
+0 91cef45f4d7213407b0436966d7c856e97b00d4a7763adf673e30d6178fb845b
+10 95909e7b575252a20700a9509a56bb9023736fffb7c8a1896cede849c7fb306c
+100 c9644342df6a14e53da5a0c23f6dd19041095ddad068d8acc4aad0de2c69eaa7

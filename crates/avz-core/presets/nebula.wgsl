@@ -10,8 +10,7 @@
 // then binds last frame's pixels at `@binding(1)` and a sampler at `@binding(2)`,
 // black on the first frame of a render.
 //
-// Audio mapping (VISION.md §6): `bass_env` churns the flow — faster and more
-// turbulent under a kick; `rms_env` is the overall brightness, so a silent
+// Audio mapping (VISION.md §6): `bass_env` modulates warp and advection within a bounded range; `rms_env` is the overall brightness, so a silent
 // passage fades to the trail alone; `onset` injects a burst from the centre;
 // `centroid` walks the hue along the palette.
 //
@@ -171,9 +170,9 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // rather than the same one shifted by a texel.
     let origin = vec2<f32>(g.seed * 137.0, g.seed * 71.0);
 
-    // The kick: under a bass swell the field churns faster and warps harder.
+    // Bass changes warp amplitude, never elapsed time or the noise clock.
     let churn = 1.0 + turbulence * g.bass_env;
-    let t = g.time * flow_speed * churn;
+    let t = g.time * flow_speed;
 
     // Domain warp: an fbm offset applied to the coordinates of a second fbm.
     // One noise lookup would give clouds; warping the lookup gives them wisps.
@@ -192,15 +191,15 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
     // Loudness is the brightness: a silent passage stops feeding the clouds and
     // the trail below fades them out on its own.
-    let cloud = smoothstep(0.36, 0.88, density) * (0.25 + 0.75 * g.rms_env) * brightness;
+    let cloud = smoothstep(0.38, 0.82, density) * (0.65 + 0.35 * fbm(warped * 1.7 + flow, octaves)) * (0.25 + 0.75 * g.rms_env) * brightness;
 
     // The light this frame would emit with no history behind it.
-    var emission = g.pal[0].rgb * (0.10 + 0.30 * density);
+    var emission = g.pal[0].rgb * density * 0.04;
     emission += hue * cloud;
     // A vignette keeps the corners dark. The trail is an average of emissions, so
     // vignetting the emission vignettes the trail with it.
     emission *= 1.0 - vignette * smoothstep(0.30, 0.95, r);
-    emission = clamp(emission, vec3<f32>(0.0), vec3<f32>(1.0));
+    emission /= 1.0 + max(emission.r, max(emission.g, emission.b));
 
     // Coverage is the brightest channel of the light, as in `pulse`: the denser
     // the cloud, the less of the backdrop it lets through. Thin cloud is a veil.
@@ -209,7 +208,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // Advect the previous frame along the flow, drifting it slightly inward.
     // `uv` runs y down while `flow` was built y up, so the y component is negated
     // on the way back.
-    let drift = vec2<f32>(flow.y, -flow.x) * 0.012 * churn;
+    let drift = vec2<f32>(flow.y, -flow.x) * 0.003 * churn;
     let previous_uv = 0.5 + (uv - 0.5) * 0.997 + drift * vec2<f32>(1.0, -1.0);
     let trail = textureSample(previous, previous_sampler, previous_uv);
 
@@ -234,5 +233,5 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let burst = g.onset * burst_strength * exp(-6.0 * r) * (0.35 + 0.65 * density);
     color += vec4<f32>(counter_hue * burst, burst);
 
-    return clamp(color, vec4<f32>(0.0), vec4<f32>(1.0));
+    return color / (1.0 + burst);
 }

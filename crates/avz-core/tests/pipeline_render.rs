@@ -210,7 +210,7 @@ fn mean_luma(frame: &[u8]) -> f64 {
                 + 0.0722 * f64::from(pixel[2])
         })
         .sum();
-    total / f64::from(WIDTH * HEIGHT)
+    total / (frame.len() / 4) as f64
 }
 
 /// Pearson correlation of two equally long tracks.
@@ -361,20 +361,56 @@ fn a_sampled_render_writes_exactly_the_frames_of_the_requested_range() {
 /// assertion above about frame *counts* and none of this one.
 ///
 /// `pulse` scales its whole picture by `rms_env`, the loudness envelope, so the
-/// two curves must rise and fall together over the second the fixture's kick
-/// decays through four times. Correlation rather than a per-frame value: rings,
-/// sparkle, and the onset flash are all free to draw on top.
+/// two curves must rise and fall together. Measure the annulus occupied by the
+/// redesigned main ring, not the mostly untouched backdrop: requiring the whole
+/// frame to flash would defeat the restrained overlay (RFC-003).
 #[test]
 fn the_rendered_brightness_visibly_follows_the_loudness_of_the_song() {
     let dir = tempfile::tempdir().expect("tempdir");
     let ffmpeg = recording_ffmpeg(dir.path());
     let (output, _) = output_paths(dir.path());
 
-    render_fixture(&ffmpeg, &output, Some(sample("0s..1s")), &NoopProgress).expect("renders");
+    let _device = one_device_at_a_time();
+    let mut config = config();
+    // Hold color constant so centroid-driven hue changes cannot masquerade as
+    // loudness changes. This test measures the audio-to-light path.
+    config.visual.palette = Palette::Inline(vec!["#ffffff".parse().expect("white"); 2]);
+    // A white palette also makes the backdrop white; use a black image so the
+    // light remains measurable without changing the rendering path.
+    let background = dir.path().join("black.png");
+    image::RgbImage::new(WIDTH, HEIGHT)
+        .save(&background)
+        .expect("black backdrop");
+    config.background.source = Some(BackgroundSource::Image(background));
+    render(
+        &RenderRequest {
+            input: &fixture_mp3(),
+            output: &output,
+            config: &config,
+            adapter: AdapterChoice::Software,
+            sample: Some(sample("0s..1s")),
+            ffmpeg: &ffmpeg,
+        },
+        &NoopProgress,
+    )
+    .expect("renders");
 
     let brightness: Vec<f64> = recorded_frames(&output)
         .iter()
-        .map(|frame| mean_luma(frame))
+        .map(|frame| {
+            let ring: Vec<u8> = frame
+                .chunks_exact(4)
+                .enumerate()
+                .filter(|(i, _)| {
+                    let x = (*i as u32 % WIDTH) as f32 + 0.5 - WIDTH as f32 * 0.5;
+                    let y = (*i as u32 / WIDTH) as f32 + 0.5 - HEIGHT as f32 * 0.5;
+                    let radius = x.hypot(y) / HEIGHT as f32;
+                    (0.18..0.23).contains(&radius)
+                })
+                .flat_map(|(_, pixel)| pixel.iter().copied())
+                .collect();
+            mean_luma(&ring)
+        })
         .collect();
     let timeline = fixture_timeline();
     let loudness: Vec<f64> = (0..brightness.len())
@@ -384,7 +420,7 @@ fn the_rendered_brightness_visibly_follows_the_loudness_of_the_song() {
     let darkest = brightness.iter().copied().fold(f64::MAX, f64::min);
     let brightest = brightness.iter().copied().fold(f64::MIN, f64::max);
     assert!(
-        brightest - darkest > 10.0,
+        brightest - darkest > 3.0,
         "the kick decays four times in this second; brightness barely moved: \
          {darkest:.1}..{brightest:.1}"
     );

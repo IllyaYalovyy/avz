@@ -4,7 +4,7 @@
     {
       "name": "flies",
       "type": "int",
-      "default": 12,
+      "default": 8,
       "min": 2,
       "max": 24,
       "slot": [
@@ -16,7 +16,7 @@
     {
       "name": "size",
       "type": "float",
-      "default": 0.008,
+      "default": 0.005,
       "min": 0.002,
       "max": 0.03,
       "slot": [
@@ -40,7 +40,7 @@
     {
       "name": "pace",
       "type": "float",
-      "default": 0.05,
+      "default": 0.025,
       "min": 0.01,
       "max": 0.3,
       "slot": [
@@ -52,7 +52,7 @@
     {
       "name": "blink",
       "type": "float",
-      "default": 0.25,
+      "default": 0.12,
       "min": 0.02,
       "max": 1.0,
       "slot": [
@@ -64,7 +64,7 @@
     {
       "name": "flare",
       "type": "float",
-      "default": 0.8,
+      "default": 0.2,
       "min": 0.0,
       "max": 2.0,
       "slot": [
@@ -76,7 +76,7 @@
     {
       "name": "tint",
       "type": "float",
-      "default": 0.35,
+      "default": 0.2,
       "min": 0.0,
       "max": 1.0,
       "slot": [
@@ -88,7 +88,7 @@
     {
       "name": "brightness",
       "type": "float",
-      "default": 0.7,
+      "default": 0.5,
       "min": 0.0,
       "max": 1.5,
       "slot": [

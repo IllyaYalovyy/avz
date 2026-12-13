@@ -1,0 +1,122 @@
+{
+  "needs_spectrum": true,
+  "params": [
+    {
+      "name": "anchor",
+      "type": "enum",
+      "default": "bottom-right",
+      "variants": [
+        "top-left",
+        "top-center",
+        "top-right",
+        "center-left",
+        "center",
+        "center-right",
+        "bottom-left",
+        "bottom-center",
+        "bottom-right"
+      ],
+      "slot": [
+        0,
+        0
+      ],
+      "description": "Which of the nine grid positions the panel sits in, the text card's vocabulary."
+    },
+    {
+      "name": "width",
+      "type": "float",
+      "default": 0.42,
+      "min": 0.05,
+      "max": 1.0,
+      "slot": [
+        0,
+        1
+      ],
+      "description": "The panel's width, as a fraction of the frame's width."
+    },
+    {
+      "name": "height",
+      "type": "float",
+      "default": 0.18,
+      "min": 0.05,
+      "max": 1.0,
+      "slot": [
+        0,
+        2
+      ],
+      "description": "The panel's height, as a fraction of the frame's height."
+    },
+    {
+      "name": "margin",
+      "type": "float",
+      "default": 0.06,
+      "min": 0.0,
+      "max": 0.4,
+      "slot": [
+        0,
+        3
+      ],
+      "description": "The gap between the panel and the frame's edges, as a fraction of the short edge."
+    },
+    {
+      "name": "bands",
+      "type": "int",
+      "default": 32,
+      "min": 4,
+      "max": 96,
+      "slot": [
+        1,
+        0
+      ],
+      "description": "Number of frequency bands, logarithmically spaced from bass to treble."
+    },
+    {
+      "name": "thickness",
+      "type": "float",
+      "default": 0.012,
+      "min": 0.003,
+      "max": 0.1,
+      "slot": [
+        1,
+        1
+      ],
+      "description": "Line thickness as a fraction of panel height, with a minimum antialiasing width."
+    },
+    {
+      "name": "glow",
+      "type": "float",
+      "default": 0.15,
+      "min": 0.0,
+      "max": 3.0,
+      "slot": [
+        1,
+        2
+      ],
+      "description": "Strength of the local halo around the spectrum strokes."
+    },
+    {
+      "name": "brightness",
+      "type": "float",
+      "default": 0.7,
+      "min": 0.0,
+      "max": 2.0,
+      "slot": [
+        1,
+        3
+      ],
+      "description": "How much light the panel puts out overall."
+    },
+    {
+      "name": "opacity",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.0,
+      "max": 1.0,
+      "slot": [
+        2,
+        0
+      ],
+      "description": "Overlay opacity; 0 leaves the source image or video untouched."
+    }
+  ]
+}

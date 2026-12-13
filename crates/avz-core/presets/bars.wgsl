@@ -163,9 +163,9 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let bar = floor(t);
     let pitch = t - bar;
     let half_gap = gap * 0.5;
-    if pitch < half_gap || pitch > 1.0 - half_gap {
-        return vec4<f32>(0.0);
-    }
+    let aa = min(bar_count / max(panel.x, 1.0), 0.25);
+    let sides = smoothstep(half_gap - aa, half_gap + aa, pitch)
+        * (1.0 - smoothstep(1.0 - half_gap - aa, 1.0 - half_gap + aa, pitch));
 
     let level = bar_level(bar, bar_count);
 
@@ -173,21 +173,24 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // so the tip does not shimmer between frames; a halo above it, scaled by
     // `glow` and dying off within the column.
     let edge = 1.5 / max(panel.y, 1.0);
-    let lit = smoothstep(-edge, edge, level - rise);
+    let lit = smoothstep(-edge, edge, level - rise) * smoothstep(0.0, edge, level);
     let overshoot = max(rise - level, 0.0);
     let halo = glow * level * exp(-overshoot * 14.0) * (1.0 - lit);
 
     // The frequency axis walks the palette, and the centroid leans the walk
     // toward the hot end when the song brightens. The lit body warms slightly
     // toward its tip so tall bars read as burning, not as flat paint.
-    let tone = accent(u * 0.8 + g.centroid * 0.2);
+    let tone = accent(0.35 + u * 0.25 + g.centroid * 0.1);
     let body = tone * lit * (0.75 + 0.35 * smoothstep(0.0, 1.0, rise / max(level, 1e-3)));
 
-    var color = (body + tone * halo) * brightness;
+    var color = (body + tone * halo) * brightness * sides;
     color = max(color, vec3<f32>(0.0));
+    // Roll highlights off without clipping individual color channels.
+    color /= 1.0 + max(color.r, max(color.g, color.b));
 
     // Premultiplied, as the compositor expects: coverage is the brightest
     // channel of the light this pixel emits.
+    color *= g.params[2].x;
     let alpha = clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
     return vec4<f32>(color, alpha);
 }

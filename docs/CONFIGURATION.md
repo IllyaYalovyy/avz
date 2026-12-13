@@ -109,7 +109,7 @@ blur = 6.0
 darken = 0.35
 ```
 
-The panel presets (`bars`, `meter`) are made for this: they draw in one
+The panel preset `bars` is made for this: it draws in one
 anchored rectangle and leave the rest of the frame to the background.
 
 ## `[text]` — the title card

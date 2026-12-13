@@ -15,7 +15,7 @@
 //
 // Audio mapping (VISION.md §6): the spectrum texture places the light along the
 // frequency axis; `rms_env` is the overall brightness, so a silent passage fades
-// out entirely; `bass_env` sways the whole stack; `onset` flashes it; `flux`
+// out entirely; `bass_env` sways the whole stack; `onset` gently accents it; `flux`
 // lifts the glow; `centroid` walks the hue along the palette.
 //
 // Determinism: `time` is `frame_index / fps` and the only clock; each ribbon's
@@ -99,23 +99,28 @@ fn bucket(at: f32, buckets: i32) -> f32 {
     return mix(a, b, t);
 }
 
-// The spectrum at `u` in 0..1 across the frame, averaged over three taps `blur`
-// buckets apart.
-//
-// Three taps rather than a running average over `blur` buckets: this runs once
-// per ribbon per pixel, and a loop whose length a user sets would make
-// `ribbon_count` and `blur` multiply into the frame time. `blur` of zero
-// collapses the taps onto one another, which is a plain interpolated read.
-fn spectrum_at(u: f32, blur: f32) -> f32 {
-    let buckets = i32(textureDimensions(spectrum).x);
-    let at = clamp(u, 0.0, 1.0) * f32(buckets - 1);
-    let step = max(blur, 0.0);
-
+// Five binomial-weighted taps smooth a spectrum control point.
+fn filtered_bucket(at: f32, step: f32, buckets: i32) -> f32 {
+    let far_left = bucket(at - 2.0 * step, buckets);
     let left = bucket(at - step, buckets);
     let here = bucket(at, buckets);
     let right = bucket(at + step, buckets);
+    let far_right = bucket(at + 2.0 * step, buckets);
+    return (far_left + 4.0 * left + 6.0 * here + 4.0 * right + far_right) / 16.0;
+}
 
-    return (left + here + right) / 3.0;
+// Reconstruct a smooth contour between fixed frequency control points. Reading
+// individual FFT peaks per pixel otherwise produces serrated edges on tonal music
+// even after a short averaging filter. Zero blur preserves the raw spectrum.
+fn spectrum_at(u: f32, blur: f32) -> f32 {
+    let buckets = i32(textureDimensions(spectrum).x);
+    let at = clamp(u, 0.0, 1.0) * f32(buckets - 1);
+    if blur <= 0.0 { return bucket(at, buckets); }
+    let spacing = max(2.0 * blur, 1.0);
+    let cell = floor(at / spacing);
+    let weight = smoothstep(0.0, 1.0, fract(at / spacing));
+    return mix(filtered_bucket(cell * spacing, blur, buckets),
+        filtered_bucket((cell + 1.0) * spacing, blur, buckets), weight);
 }
 
 // The fullscreen triangle: three vertices, no vertex buffer, no index buffer.
@@ -132,7 +137,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // Centered, aspect-corrected, y up. The short edge spans -0.5..0.5, so a
     // ribbon is the same thickness on any resolution.
     var p = (position.xy - 0.5 * g.resolution) / min(g.resolution.x, g.resolution.y);
-    p.y = -p.y;
+    p.y = -p.y + (g.params[2].z - 0.5) * g.resolution.y / min(g.resolution.x, g.resolution.y);
 
     let count = i32(g.params[0].x);
     let amplitude = g.params[0].y;
@@ -169,20 +174,19 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         // band this column reads: the ribbon *is* the spectrum, so where the
         // spectrum is silent there is no ribbon to see.
         let distance = abs(p.y - curve);
-        let width = thickness * (0.35 + 1.2 * level);
+        let width = max(thickness * (0.6 + 0.5 * level), 0.75 / min(g.resolution.x, g.resolution.y));
         let core = exp(-(distance * distance) / max(width * width, 1e-6));
-        let halo = glow * width / (distance + width);
+        let halo = glow * exp(-pow(distance / (width * 4.0), 2.0));
         let energy = (core + halo * 0.25) * level;
 
         // The centroid walks the hue along the palette; the ribbon's place in
         // the stack spreads the colors apart.
-        color += accent(lane * 0.6 + g.centroid * 0.4) * energy;
+        color += accent(0.30 + lane * 0.25 + g.centroid * 0.15) * energy;
     }
 
     // A hit lands on the beat and not after it: `onset` is 1.0 on exactly the
-    // frame the flux peaked (`analysis::onset`), so the flash is every ribbon
-    // going brighter on that frame, with no smoothing in front of it.
-    color *= brightness * (0.85 + 0.45 * g.onset + 0.2 * g.flux);
+    // frame the flux peaked (`analysis::onset`), with a restrained brightness accent on that frame.
+    color *= brightness * (0.85 + 0.08 * g.onset + 0.1 * g.flux);
 
     // A vignette keeps the corners out of the way and opens them onto the
     // backdrop the compositor draws beneath.
@@ -192,11 +196,14 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // passage fades out entirely, leaving the backdrop alone.
     color *= g.rms_env;
     color = max(color, vec3<f32>(0.0));
+    // Roll highlights off without clipping individual color channels.
+    color /= 1.0 + max(color.r, max(color.g, color.b));
 
     // Coverage is the brightest channel of the light: a saturated highlight hides
     // what is under it, a faint glow veils it, and unlit pixels leave it be. The
     // RGB is already the light `alpha` worth of this layer emits, which is what
     // "premultiplied" means, so it is returned as it stands.
+    color *= g.params[2].y;
     let alpha = clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
     return vec4<f32>(color, alpha);
 }

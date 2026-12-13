@@ -10,7 +10,29 @@ when no API moved, because a config checked into an album repo is an API.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **Curated visual library (RFC-003).** Thirteen refined presets replace the previous
+  28, including five spectrum visualizations. `pulse` becomes a minimal ring treatment; surviving effects gain restrained
+  defaults, localized glow, smoother motion and soft highlights. Old renders
+  change even when their config is unchanged. Eighteen presets are removed;
+  see [the migration guide](docs/PRESETS.md#migration-from-the-previous-collection)
+  for replacements. Removed names fail explicitly; there are no aliases.
+
+### Fixed
+
+- Bass changes no longer jump `nebula` and `pulse` along a time-scaled path.
+  Motes no longer have clipped cell halos or an inverted density control.
+  Aurora shimmer and firefly response no longer switch at random tick boundaries.
+  Ribbons use weighted spectrum smoothing and local glow; bars have antialiased sides.
+
 ### Added
+
+- **Spectrum overlays:** `spectrum` draws a smooth frequency contour, `mirror`
+  draws bars above and below a baseline, and `radial` draws a circular frequency
+  display with an open center. Each has a movable, resizable transparent panel
+  and opacity control. `bars` and `ribbons` also gain opacity; ribbons can be
+  moved vertically with `vertical_position` to leave the subject clear.
 
 - **Clip fades.** `effects.fade_in` and `effects.fade_out` bring the video up
   from black at its start and down to black at its end — the whole finished

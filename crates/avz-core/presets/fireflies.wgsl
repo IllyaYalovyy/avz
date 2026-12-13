@@ -3,8 +3,8 @@
 // A handful of flies wandering the frame on slow, closed-form paths — each
 // one a sum of two incommensurate oscillations with seeded frequencies and
 // phases, so the path is a pure function of frame time and never integrates
-// (AGENTS.md). Each fly blinks on its own slow cycle; on a hit, a seeded,
-// second-by-second alternating subset flares gently. The mids lift the swarm
+// (AGENTS.md). Each fly blinks on its own slow cycle; on a hit, each seeded
+// lamp responds with a different, fixed gain. The mids lift the swarm
 // into view, and silence puts it out.
 //
 // Subtle by design: a dozen faint points over a background, not a particle
@@ -76,8 +76,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let p = (position.xy - 0.5 * g.resolution) / min(g.resolution.x, g.resolution.y);
     let t = g.time;
 
-    // Which seeded half of the swarm this second's hit would flare.
-    let epoch = floor(t);
+    // Continuous per-fly response; no epoch boundary can switch a lamp.
 
     var color = vec3<f32>(0.0);
     for (var k = 0; k < 24; k++) {
@@ -104,15 +103,14 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         let cycle = 0.5 + 0.5 * sin(t * blink * (0.6 + 0.8 * c) * TAU + c * TAU);
         var lamp = smoothstep(0.55, 0.95, cycle);
 
-        // The flare: this second's seeded half of the swarm answers a hit,
+        // The flare: each fly answers a hit with its own seeded gain,
         // softly, on top of whatever its blink was doing.
-        if hash21(vec2<f32>(fk, epoch + g.seed)) > 0.5 {
-            lamp += flare * g.onset * 0.6;
-        }
+        lamp += flare * g.onset * (0.15 + 0.15 * a);
 
         let d = distance(p, at);
-        let body = exp(-pow(d / max(size, 1e-5), 2.0));
-        let halo = size / (d + size) * 0.12;
+        let radius = max(size * (0.7 + 0.6 * b), 0.75 / min(g.resolution.x, g.resolution.y));
+        let body = exp(-pow(d / radius, 2.0));
+        let halo = exp(-pow(d / (radius * 4.0), 2.0)) * 0.10;
 
         let lamp_color = mix(vec3<f32>(1.0, 0.95, 0.75), accent(fract(a + g.centroid * 0.3)), tint);
         color += lamp_color * (body + halo) * lamp * (0.5 + 0.5 * a);
@@ -121,6 +119,8 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // The mids lift the swarm; silence puts it out.
     color *= brightness * (0.3 + 0.7 * g.mid_env) * g.rms_env;
     color = max(color, vec3<f32>(0.0));
+    // Roll highlights off without clipping individual color channels.
+    color /= 1.0 + max(color.r, max(color.g, color.b));
 
     let alpha = clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
     return vec4<f32>(color, alpha);

@@ -5,7 +5,7 @@
 // noise-drawn rim with light draping downward from it, striated vertically
 // like the real thing. The bass (`bass_env`) deepens the sway of the
 // curtains, the air band (`air_env`) shimmers their striations on a
-// frame-quantized clock, the centroid walks the hue, and a hit (`onset`)
+// continuous noise clock, the centroid walks the hue, and a hit (`onset`)
 // breathes light into the whole sky. Where `nebula` is clouds, this is
 // curtains: structure hangs from a rim instead of churning.
 //
@@ -100,7 +100,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
     // The bass deepens the sway; a hit breathes light into the sky.
     let swing = 0.08 * (0.4 + sway * g.bass_env);
-    let breathe = 0.75 + 0.25 * g.mid_env + 0.35 * g.onset;
+    let breathe = 0.75 + 0.20 * g.mid_env + 0.06 * g.onset;
 
     var color = vec3<f32>(0.0);
     for (var k = 0; k < 4; k++) {
@@ -125,15 +125,15 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         let veil = exp(-below / max(drape * 0.4, 0.02)) * smoothstep(0.0, 0.02, below);
 
         // Vertical striations — the curtain's folds — shimmered by the air
-        // band on a frame-quantized clock.
-        let tick = floor(g.time * 9.0);
+        // band on a continuous noise clock.
+        let shimmer_time = g.time * 0.35;
         let fold = 0.55 + 0.45 * vnoise(vec2<f32>(p.x * scale * 9.0 + lane, fk * 5.0));
-        let wink = 0.8 + 0.2 * hash21(vec2<f32>(floor(p.x * scale * 9.0) + lane, tick));
+        let wink = 0.8 + 0.2 * vnoise(vec2<f32>(p.x * scale * 9.0 + lane, shimmer_time));
         let striae = fold * mix(1.0, wink, clamp(shimmer * g.air_env * 1.6, 0.0, 1.0));
 
         // Green-to-violet in spirit: the palette walks with height and the
         // centroid, deeper curtains cooler.
-        let hue = accent(clamp(0.15 + below * 1.8 + g.centroid * 0.25 + fk * 0.12, 0.0, 1.0));
+        let hue = accent(clamp(0.25 + below * 0.5 + g.centroid * 0.15 + fk * 0.06, 0.0, 1.0));
         color += hue * veil * striae * (1.0 - fk * 0.18);
     }
 
@@ -141,6 +141,8 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     color *= 1.0 - vignette * smoothstep(0.5, 1.1, length(p));
     color *= brightness * g.rms_env;
     color = max(color, vec3<f32>(0.0));
+    // Roll highlights off without clipping individual color channels.
+    color /= 1.0 + max(color.r, max(color.g, color.b));
 
     let alpha = clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
     return vec4<f32>(color, alpha);

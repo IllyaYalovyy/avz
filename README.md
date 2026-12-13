@@ -20,11 +20,15 @@ request that does not serve it goes to the backlog.
 **Status:** v0.1. The whole pipeline runs: decode, full FFT analysis with
 envelopes and onsets, a preset on the GPU, a background image or looped video and
 a title card composited over it, ffmpeg encode with the original audio muxed
-untouched. Eight presets ship — `pulse`, `nebula`, `ribbons`, `particles`,
-`kaleido`, and `ink` fill the frame; `bars` and `meter` are *panel* presets
-that live in one anchored spot and leave the rest to the background — selected
-with `--preset`, and `--codec x264|x265|av1` picks the encoder. See
-[CHANGELOG.md](CHANGELOG.md) for what landed and what is deliberately absent.
+untouched. Thirteen curated presets ship: `pulse`, `nebula`, `ribbons`, `bars`,
+`aurora`, `motes`, `fireflies`, `mist`, `beam`, `halo`, `spectrum`, `mirror`, and
+`radial`. Five distinct spectrum styles (`bars`, `spectrum`, `mirror`, `radial`,
+and `ribbons`) provide transparent music indicators over images or footage.
+They favor restrained motion, transparent atmosphere and controlled highlights over artwork or video.
+`--preset` selects the treatment; `--codec x264|x265|av1` selects the encoder.
+The previous collection's 18 retired names and their replacements are listed in
+[the migration guide](docs/PRESETS.md#migration-from-the-previous-collection).
+See [CHANGELOG.md](CHANGELOG.md) for compatibility notes.
 
 **Presets.** `avz presets` lists them; `avz presets <name>` prints the
 parameters, their defaults and ranges, and any note about software rendering.

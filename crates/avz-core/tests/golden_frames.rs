@@ -1040,8 +1040,8 @@ fn ribbons_renders_a_lit_frame_that_is_neither_black_nor_blown_out() {
     let total = (WIDTH * HEIGHT) as usize;
 
     assert!(
-        lit * 10 > total,
-        "only {lit} of {total} pixels are lit: ribbons renders black",
+        lit * 50 > total && lit * 3 < total,
+        "ribbons should occupy 2–33% of the frame with localized strokes, got {lit}/{total}",
     );
     assert!(
         white * 4 < total,
@@ -1049,1167 +1049,7 @@ fn ribbons_renders_a_lit_frame_that_is_neither_black_nor_blown_out() {
     );
 }
 
-/// Whether `preset` re-simulates from the song's recent hits.
-fn needs_onsets(preset: &Preset) -> bool {
-    preset
-        .schema()
-        .expect("the shipped schema parses")
-        .needs_onsets
-}
-
-/// One frame of `particles` over no backdrop, drawn at `frame_index` from the
-/// history given. What comes back is the preset's own light.
-///
-/// Loud, sustained features, so the picture is the bursts and not the loudness
-/// envelope: `synthetic_frame` reserves those for frames past 10.
-fn particle_light(frame_index: usize, onsets: &[f32]) -> Vec<u8> {
-    let particles = Preset::by_name("particles").expect("particles ships");
-
-    let _device = one_device_at_a_time();
-    let gpu = Gpu::new(AdapterChoice::Software).expect("golden frames need lavapipe");
-    let stage = Stage::new(&gpu, particles, ember(), None);
-    let globals = Globals::for_frame(
-        frame_index,
-        FPS,
-        (WIDTH, HEIGHT),
-        GOLDEN_SEED,
-        synthetic_frame(100),
-        ember(),
-        defaults(particles),
-    );
-    stage.draw(&gpu, &globals, &silent_spectrum(), onsets);
-
-    stage.read(&gpu)
-}
-
-/// [`particle_light`], with some of `particles`' parameters moved off their
-/// defaults.
-fn particle_light_with(frame_index: usize, onsets: &[f32], overrides: &[(&str, f64)]) -> Vec<u8> {
-    let particles = Preset::by_name("particles").expect("particles ships");
-
-    let mut table = toml::Table::new();
-    for (name, value) in overrides {
-        table.insert((*name).to_owned(), toml::Value::Float(*value));
-    }
-    let params = particles
-        .schema()
-        .expect("the shipped schema parses")
-        .resolve(&table)
-        .expect("the overrides are in range");
-
-    let _device = one_device_at_a_time();
-    let gpu = Gpu::new(AdapterChoice::Software).expect("golden frames need lavapipe");
-    let stage = Stage::new(&gpu, particles, ember(), None);
-    let globals = Globals::for_frame(
-        frame_index,
-        FPS,
-        (WIDTH, HEIGHT),
-        GOLDEN_SEED,
-        synthetic_frame(100),
-        ember(),
-        params,
-    );
-    stage.draw(&gpu, &globals, &silent_spectrum(), onsets);
-
-    stage.read(&gpu)
-}
-
-/// A history holding one hit, born `age` seconds before frame `frame_index`.
-fn one_hit(frame_index: usize, age: f32) -> Vec<f32> {
-    let time = (frame_index as f64 / f64::from(FPS)) as f32;
-
-    let mut history = EMPTY_HISTORY;
-    history[0] = time - age;
-    history[1] = 0.0;
-    history.to_vec()
-}
-
-/// How far the lit pixels of `frame` reach from its center, and how many of them
-/// there are. Distances are in the shader's own units: the short edge is 1.0.
-fn lit_spread(frame: &[u8]) -> (f32, usize) {
-    let (width, height) = (WIDTH as f32, HEIGHT as f32);
-    let short = width.min(height);
-
-    let mut farthest: f32 = 0.0;
-    let mut lit = 0;
-
-    for (index, pixel) in frame.chunks_exact(4).enumerate() {
-        if pixel[..3] == [0, 0, 0] {
-            continue;
-        }
-        lit += 1;
-        let x = (index % WIDTH as usize) as f32 - 0.5 * width;
-        let y = (index / WIDTH as usize) as f32 - 0.5 * height;
-        farthest = farthest.max((x * x + y * y).sqrt() / short);
-    }
-
-    (farthest, lit)
-}
-
-/// `particles` reads the onset history, and reads it as *time*: a burst thrown
-/// by a hit expands away from where it was thrown as the hit recedes.
-///
-/// The plumbing is proven in `onset_history_texture.rs` against a shader that
-/// does nothing else. This proves the shipped preset is wired to it, and wired
-/// the right way round. Nothing else in this file would notice a `particles`
-/// that dropped its `textureLoad` and drew a still cloud — its golden hashes
-/// would simply be blessed without the music in them.
-#[test]
-fn particles_throws_a_burst_that_expands_as_the_hit_that_threw_it_recedes() {
-    let particles = Preset::by_name("particles").expect("particles ships");
-    assert!(needs_onsets(particles), "particles asks for the hits");
-
-    const FRAME: usize = 60;
-    let (fresh, _) = lit_spread(&particle_light(FRAME, &one_hit(FRAME, 0.0)));
-    let (young, _) = lit_spread(&particle_light(FRAME, &one_hit(FRAME, 0.25)));
-    let (older, _) = lit_spread(&particle_light(FRAME, &one_hit(FRAME, 0.9)));
-
-    assert!(
-        young > fresh,
-        "a burst 0.25 s old reaches {young:.3} from the center and a brand new one \
-         {fresh:.3}: the particles are not moving",
-    );
-    assert!(
-        older > young,
-        "a burst 0.9 s old reaches {older:.3} and a 0.25 s one {young:.3}: the \
-         burst stops expanding",
-    );
-}
-
-/// A burst older than `lifetime` has gone out, and a frame no hit has reached
-/// yet was never lit. Both are the same assertion about the sentinel: a shader
-/// that read an unfilled slot as a hit at time zero would open every render with
-/// an explosion the song never played.
-#[test]
-fn particles_draws_nothing_without_a_live_hit() {
-    const FRAME: usize = 60;
-
-    let lifetime = match defaults(Preset::by_name("particles").expect("particles ships"))[0][1] {
-        seconds if seconds > 0.0 => seconds,
-        other => panic!("`lifetime` defaults to {other}"),
-    };
-
-    let empty = particle_light(FRAME, &silent_onsets());
-    assert!(
-        empty.chunks_exact(4).all(|pixel| pixel[..3] == [0, 0, 0]),
-        "particles drew light on a frame no hit has reached yet",
-    );
-
-    let burnt = particle_light(FRAME, &one_hit(FRAME, lifetime + 0.1));
-    assert!(
-        burnt.chunks_exact(4).all(|pixel| pixel[..3] == [0, 0, 0]),
-        "a burst older than its {lifetime} s lifetime is still burning",
-    );
-
-    // And the live burst the two are being compared against does draw, so the
-    // assertions above are not passing on a preset that draws nothing at all.
-    let (_, lit) = lit_spread(&particle_light(FRAME, &one_hit(FRAME, 0.3)));
-    assert!(lit > 0, "particles never draws anything");
-}
-
-/// The brightest pixel of `frame` in each of `buckets` rings out to `limit`,
-/// measured from the center in the shader's units: the short edge is 1.0.
-fn brightest_by_radius(frame: &[u8], buckets: usize, limit: f32) -> Vec<u8> {
-    let (width, height) = (WIDTH as f32, HEIGHT as f32);
-    let short = width.min(height);
-
-    let mut profile = vec![0u8; buckets];
-    for (index, pixel) in frame.chunks_exact(4).enumerate() {
-        let x = (index % WIDTH as usize) as f32 - 0.5 * width;
-        let y = (index / WIDTH as usize) as f32 - 0.5 * height;
-        let radius = (x * x + y * y).sqrt() / short;
-        if radius >= limit {
-            continue;
-        }
-
-        let ring = (radius / limit * buckets as f32) as usize;
-        let light = pixel[..3].iter().copied().max().unwrap_or(0);
-        profile[ring.min(buckets - 1)] = profile[ring.min(buckets - 1)].max(light);
-    }
-
-    profile
-}
-
-/// The burst cull is an optimization, and an optimization may not change the
-/// picture.
-///
-/// `particles` skips a whole burst when the pixel it is shading lies outside the
-/// shell between the burst's slowest and fastest particle, widened by how far a
-/// particle's halo reaches. Widened by too little, the cull shaves the halo off
-/// both faces of the shell — a burst with a hard edge and a hollow middle, and
-/// every other test here still passes: it expands, it fades, it twinkles, and
-/// its golden hashes are blessed with the clipping baked in.
-///
-/// The halo falls to zero smoothly, so the picture must too. A ring of pixels
-/// that is dark while the ring beside it is bright is a cut, not a falloff.
-/// `spread` and `gravity` are turned off so the burst sits on the frame's center
-/// and its rings are the shader's own falloff and nothing else.
-#[test]
-fn the_burst_cull_takes_no_light_off_the_burst_it_skips() {
-    const FRAME: usize = 60;
-    const BUCKETS: usize = 48;
-    const LIMIT: f32 = 0.5;
-
-    /// A ring this bright cannot sit next to a ring with no light at all.
-    const BRIGHT: u8 = 40;
-
-    let frame = particle_light_with(
-        FRAME,
-        &one_hit(FRAME, 0.4),
-        &[("spread", 0.0), ("gravity", 0.0)],
-    );
-    let profile = brightest_by_radius(&frame, BUCKETS, LIMIT);
-
-    assert!(
-        profile.iter().any(|&light| light > 200),
-        "no ring of the burst is lit at all: {profile:?}",
-    );
-
-    for (ring, pair) in profile.windows(2).enumerate() {
-        let [inner, outer] = [pair[0], pair[1]];
-        assert!(
-            !(inner == 0 && outer > BRIGHT || inner > BRIGHT && outer == 0),
-            "ring {ring} reads {inner} and ring {} reads {outer}: the burst has a \
-             hard edge where its halo should fade. The cull's `reach` is narrower \
-             than a particle's glow, so it is skipping bursts that still light \
-             this pixel.\nprofile: {profile:?}",
-            ring + 1,
-        );
-    }
-}
-
-/// A burst at age zero has thrown nothing anywhere yet: every particle is still
-/// at the origin, and what the frame shows is the disc their overlapping glows
-/// make. A cull that only admits pixels *on* the burst's shell would leave that
-/// disc a single pixel wide, and the expansion test above would not notice —
-/// a one-pixel burst still expands.
-#[test]
-fn a_burst_lights_a_disc_on_the_frame_it_is_thrown() {
-    const FRAME: usize = 60;
-
-    let (_, lit) = lit_spread(&particle_light(FRAME, &one_hit(FRAME, 0.0)));
-
-    assert!(
-        lit > 100,
-        "a brand new burst lit {lit} pixels: its particles are all at the origin, \
-         and their glow should cover a disc around it",
-    );
-}
-
-/// Where the light of `frame` falls farther than `radius` from the center, in
-/// the shader's own units: the short edge is 1.0.
-fn light_beyond(frame: &[u8], radius: f32) -> Vec<[u8; 3]> {
-    let (width, height) = (WIDTH as f32, HEIGHT as f32);
-    let short = width.min(height);
-
-    frame
-        .chunks_exact(4)
-        .enumerate()
-        .filter(|(index, _)| {
-            let x = (index % WIDTH as usize) as f32 - 0.5 * width;
-            let y = (index / WIDTH as usize) as f32 - 0.5 * height;
-            (x * x + y * y).sqrt() / short > radius
-        })
-        .map(|(_, pixel)| [pixel[0], pixel[1], pixel[2]])
-        .collect()
-}
-
-/// A burst is bound to the *hit* that threw it, not to the slot the hit happens
-/// to occupy this frame.
-///
-/// A slot is a place in a sliding window: the 0.3 s-old burst below sits in slot
-/// 0 until a new hit lands, and in slot 1 afterwards. Every particle's direction,
-/// speed, and color is a seeded hash, and a `particles` that hashed the slot
-/// would tear all of them across the frame on every kick — a shimmer nobody would
-/// read as a bug, and one no golden hash would catch, because both frames would
-/// be blessed. Hashing the hit's ordinal is what makes a burst hold still.
-///
-/// The new hit is at age zero, so its own light is a blob at the origin: outside
-/// `RADIUS` nothing of it can reach, and the older burst's light there must be
-/// the same to the byte.
-#[test]
-fn a_burst_is_hashed_from_the_hit_that_threw_it_and_not_from_its_slot() {
-    const FRAME: usize = 60;
-
-    /// Past the reach of a brand-new burst — its origin jitter plus its halo —
-    /// and well inside the 0.3 s-old burst that both frames share.
-    const RADIUS: f32 = 0.15;
-
-    let time = (FRAME as f64 / f64::from(FPS)) as f32;
-    let older = (time - 0.3, 5.0);
-
-    let mut alone = EMPTY_HISTORY;
-    alone[0] = older.0;
-    alone[1] = older.1;
-
-    // The same hit, one slot back, with a fresh one in front of it.
-    let mut after = EMPTY_HISTORY;
-    after[0] = time;
-    after[1] = 6.0;
-    after[2] = older.0;
-    after[3] = older.1;
-
-    let before = particle_light(FRAME, &alone);
-    let shifted = particle_light(FRAME, &after);
-
-    let lit = light_beyond(&before, RADIUS)
-        .iter()
-        .filter(|pixel| **pixel != [0, 0, 0])
-        .count();
-    assert!(lit > 0, "the older burst reaches nothing beyond {RADIUS}");
-
-    assert_eq!(
-        light_beyond(&before, RADIUS),
-        light_beyond(&shifted, RADIUS),
-        "a new hit moved the burst that was already in the air: its particles are \
-         hashed from the slot it sits in rather than from the hit that threw it",
-    );
-}
-
-/// The whole reason the hits are re-simulated rather than integrated: frame `N`
-/// is a pure function of frame `N`'s inputs. A `particles` that carried state
-/// between draws would render frame 100 differently depending on whether frames
-/// 0..99 came first — and `--sample 1:00..1:03` would render a different video
-/// than the same seconds of a full render.
-#[test]
-fn particles_renders_a_frame_the_same_whether_or_not_the_frames_before_it_were_drawn() {
-    let particles = Preset::by_name("particles").expect("particles ships");
-    const FRAME: usize = 100;
-
-    let _device = one_device_at_a_time();
-    let gpu = Gpu::new(AdapterChoice::Software).expect("golden frames need lavapipe");
-    let stage = Stage::new(&gpu, particles, ember(), Some(Backdrop::default()));
-
-    let draw = |index: usize| {
-        let globals = Globals::for_frame(
-            index,
-            FPS,
-            (WIDTH, HEIGHT),
-            GOLDEN_SEED,
-            synthetic_frame(index),
-            ember(),
-            defaults(particles),
-        );
-        stage.draw(&gpu, &globals, &silent_spectrum(), &synthetic_onsets(index));
-    };
-
-    draw(FRAME);
-    let cold = hex(&stage.read(&gpu));
-
-    for index in 0..=FRAME {
-        draw(index);
-    }
-    let warm = hex(&stage.read(&gpu));
-
-    assert_eq!(
-        cold, warm,
-        "particles renders frame {FRAME} differently once the frames before it \
-         have been drawn: something is being carried between draws",
-    );
-}
-
-/// The highs twinkle the particles still in the air (`VISION.md` §6). Nothing
-/// else here would notice a `sparkle` wired to a feature the preset does not
-/// claim to react to.
-#[test]
-fn the_highs_twinkle_the_particles_particles_still_has_in_the_air() {
-    let particles = Preset::by_name("particles").expect("particles ships");
-    const FRAME: usize = 60;
-
-    let _device = one_device_at_a_time();
-    let gpu = Gpu::new(AdapterChoice::Software).expect("golden frames need lavapipe");
-    let stage = Stage::new(&gpu, particles, ember(), None);
-
-    let draw = |high_env: f32| {
-        let features = FeatureFrame {
-            rms_env: 0.9,
-            high_env,
-            centroid: 0.4,
-            ..FeatureFrame::default()
-        };
-        let globals = Globals::for_frame(
-            FRAME,
-            FPS,
-            (WIDTH, HEIGHT),
-            GOLDEN_SEED,
-            features,
-            ember(),
-            defaults(particles),
-        );
-        stage.draw(&gpu, &globals, &silent_spectrum(), &one_hit(FRAME, 0.3));
-        hex(&stage.read(&gpu))
-    };
-
-    assert_ne!(
-        draw(0.0),
-        draw(1.0),
-        "a cymbal-heavy frame and a dull one twinkle the same burst identically",
-    );
-}
-
-/// `--sample 3s --adapter software` must produce stable, non-black, evolving
-/// output, as for `nebula` and `ribbons`: that the frame is *lit* without
-/// blowing out. A burst is sparse by nature, so the bar for "lit" is a hundredth
-/// of the frame rather than the tenth those two are held to.
-#[test]
-fn particles_renders_a_lit_frame_that_is_neither_black_nor_blown_out() {
-    const FRAME: usize = 100;
-    let frame = particle_light(FRAME, &synthetic_onsets(FRAME));
-
-    let lit = frame
-        .chunks_exact(4)
-        .filter(|pixel| pixel[..3] != [0, 0, 0])
-        .count();
-    let white = frame
-        .chunks_exact(4)
-        .filter(|pixel| pixel[..3] == [255, 255, 255])
-        .count();
-    let total = (WIDTH * HEIGHT) as usize;
-
-    assert!(
-        lit * 100 > total,
-        "only {lit} of {total} pixels are lit: particles renders black",
-    );
-    assert!(
-        white * 4 < total,
-        "{white} of {total} pixels are pure white: the bursts blew out",
-    );
-}
-
-/// A loud, mid-heavy passage with nothing transient in it: enough light in every
-/// band `kaleido` reads that its fold is on screen, and no onset flare washing
-/// the geometry out.
-fn kaleido_features() -> FeatureFrame {
-    FeatureFrame {
-        rms_env: 0.90,
-        bass_env: 0.40,
-        low_mid_env: 0.50,
-        mid_env: 0.60,
-        high_env: 0.50,
-        air_env: 0.30,
-        flux: 0.10,
-        centroid: 0.40,
-        ..FeatureFrame::default()
-    }
-}
-
-/// One frame of `kaleido` over no backdrop, drawn at `frame_index` from
-/// `features`, with some of its parameters moved off their defaults.
-///
-/// No backdrop: what comes back is the preset's own premultiplied light, so a
-/// test may read "unlit" off a pixel rather than off the palette gradient the
-/// compositor would have put under it.
-fn kaleido_light(
-    frame_index: usize,
-    features: FeatureFrame,
-    overrides: &[(&str, toml::Value)],
-) -> Vec<u8> {
-    let kaleido = Preset::by_name("kaleido").expect("kaleido ships");
-
-    let mut table = toml::Table::new();
-    for (name, value) in overrides {
-        table.insert((*name).to_owned(), value.clone());
-    }
-    let params = kaleido
-        .schema()
-        .expect("the shipped schema parses")
-        .resolve(&table)
-        .expect("the overrides are in range");
-
-    let _device = one_device_at_a_time();
-    let gpu = Gpu::new(AdapterChoice::Software).expect("golden frames need lavapipe");
-    let stage = Stage::new(&gpu, kaleido, ember(), None);
-    let globals = Globals::for_frame(
-        frame_index,
-        FPS,
-        (WIDTH, HEIGHT),
-        GOLDEN_SEED,
-        features,
-        ember(),
-        params,
-    );
-    stage.draw(&gpu, &globals, &silent_spectrum(), &silent_onsets());
-
-    stage.read(&gpu)
-}
-
-/// `kaleido` is the preset RFC-001 NG1 said would need no new binding: a fold
-/// over the frame it draws itself, and nothing else. Its whole diff is three
-/// files in `presets/`, which is G3 (`scripts/quality.d/96-*`) holding for a
-/// fifth time — but only for as long as its schema asks for nothing.
-///
-/// A `needs_feedback` that crept in here would cost a full-resolution texture
-/// and a per-frame copy on every render, and no other test would say so.
-#[test]
-fn kaleido_folds_the_uniform_alone_and_asks_the_renderer_for_no_texture() {
-    let kaleido = Preset::by_name("kaleido").expect("kaleido ships");
-    let schema = kaleido.schema().expect("the shipped schema parses");
-
-    assert!(!schema.needs_feedback, "kaleido reads no previous frame");
-    assert!(!schema.needs_spectrum, "kaleido reads no spectrum");
-    assert!(!schema.needs_onsets, "kaleido reads no onset history");
-}
-
-/// The luminance of `frame` around a circle of `radius` from its center, at
-/// `samples` angles, counter-clockwise from the positive x-axis.
-///
-/// Bilinear rather than nearest-pixel: the frames below are compared against
-/// *rotations* of themselves, and a rotation lands between pixel centers. Reading
-/// the nearest one would leave a quantization floor an order of magnitude above
-/// the symmetry being measured. `radius` is in the shader's own units, where the
-/// short edge is 1.0.
-fn ring_profile(frame: &[u8], radius: f32, samples: usize) -> Vec<f32> {
-    let (width, height) = (WIDTH as f32, HEIGHT as f32);
-    let short = width.min(height);
-
-    let light = |x: usize, y: usize| -> f32 {
-        let pixel = &frame[4 * (y * WIDTH as usize + x)..];
-        f32::from(pixel[0]) + f32::from(pixel[1]) + f32::from(pixel[2])
-    };
-
-    (0..samples)
-        .map(|sample| {
-            let angle = std::f32::consts::TAU * sample as f32 / samples as f32;
-            // The shader's `p.y` runs up and the frame's rows run down.
-            let x = 0.5 * width + radius * short * angle.cos() - 0.5;
-            let y = 0.5 * height - radius * short * angle.sin() - 0.5;
-
-            let (x0, y0) = (x.floor(), y.floor());
-            let (fx, fy) = (x - x0, y - y0);
-            let (x0, y0) = (x0 as usize, y0 as usize);
-
-            let top = light(x0, y0) * (1.0 - fx) + light(x0 + 1, y0) * fx;
-            let bottom = light(x0, y0 + 1) * (1.0 - fx) + light(x0 + 1, y0 + 1) * fx;
-            top * (1.0 - fy) + bottom * fy
-        })
-        .collect()
-}
-
-/// How far `profile` is from itself turned by `shift` samples.
-fn turned_by(profile: &[f32], shift: usize) -> f32 {
-    let sum: f32 = (0..profile.len())
-        .map(|i| (profile[i] - profile[(i + shift) % profile.len()]).abs())
-        .sum();
-    sum / profile.len() as f32
-}
-
-/// `kaleido` folds the frame into the number of wedges its schema declares.
-///
-/// The whole preset is that fold, and nothing else in this file would notice its
-/// absence: a shader that drew the same petals and rings without folding them
-/// would have its golden hashes blessed, would react to every feature, and would
-/// leave the backdrop showing through. So the frame is compared against *itself,
-/// turned by one wedge* — the symmetry a fold into `segments` wedges has by
-/// construction, whatever else the shader draws.
-///
-/// Turned by half a wedge it must not match, or the assertion above would pass on
-/// a shader that drew concentric rings and no angular structure at all.
-#[test]
-fn kaleido_folds_the_frame_into_the_wedges_it_declares() {
-    /// A ring well inside the vignette, out where the petals have room.
-    const RADIUS: f32 = 0.35;
-    /// Divisible by both `SEGMENTS` and twice `SEGMENTS`, so a wedge and half a
-    /// wedge are both whole numbers of samples.
-    const SAMPLES: usize = 360;
-    const SEGMENTS: i64 = 6;
-
-    let frame = kaleido_light(
-        100,
-        kaleido_features(),
-        &[("segments", toml::Value::Integer(SEGMENTS))],
-    );
-    let profile = ring_profile(&frame, RADIUS, SAMPLES);
-
-    let wedge = SAMPLES / SEGMENTS as usize;
-    let at_wedge = turned_by(&profile, wedge);
-    let at_half_wedge = turned_by(&profile, wedge / 2);
-
-    assert!(
-        at_half_wedge > 1.0,
-        "the frame is the same half a wedge round as it is here (by {at_half_wedge:.3} \
-         of 765): kaleido drew no angular structure to fold",
-    );
-    assert!(
-        at_wedge * 4.0 < at_half_wedge,
-        "turned by one wedge the frame differs by {at_wedge:.3} and turned by half a \
-         wedge by {at_half_wedge:.3}: kaleido is not folding its frame into \
-         {SEGMENTS} wedges",
-    );
-}
-
-/// Where `frame` differs from itself reflected top to bottom, by more than the
-/// last bit of an 8-bit channel.
-///
-/// The reflection is exact in the shader's coordinates: a 180-row frame puts its
-/// center on a row boundary, so the pixel centers of rows `j` and `179 - j` sit
-/// at `+d` and `-d` from it. Only the fold decides whether the light there does.
-fn rows_not_mirrored(frame: &[u8]) -> usize {
-    let (width, height) = (WIDTH as usize, HEIGHT as usize);
-
-    (0..height / 2)
-        .flat_map(|row| (0..width).map(move |column| (row, column)))
-        .filter(|&(row, column)| {
-            let top = &frame[4 * (row * width + column)..][..3];
-            let bottom = &frame[4 * ((height - 1 - row) * width + column)..][..3];
-            top.iter().zip(bottom).any(|(a, b)| a.abs_diff(*b) > 1)
-        })
-        .count()
-}
-
-/// `mirror` is what makes a kaleidoscope a kaleidoscope: alternate wedges are
-/// reflections of their neighbours rather than copies, so the fold has an axis
-/// and the frame is symmetric across it.
-///
-/// With `spin = 0` that axis is the frame's own horizontal, and the picture must
-/// be its own reflection. Turned off, the wedges are rotated copies and the
-/// reflection is gone. A `params[3].x` the shader packed but never branched on
-/// would render one picture for both, and `param_reaches_declared_uniform_slot`
-/// would still pass — a bool changes *a* pixel through any use at all.
-#[test]
-fn a_mirrored_fold_reflects_the_frame_across_its_axis() {
-    let still = [("spin", toml::Value::Float(0.0))];
-
-    let mirrored = kaleido_light(
-        100,
-        kaleido_features(),
-        &[still[0].clone(), ("mirror", toml::Value::Boolean(true))],
-    );
-    let rotated = kaleido_light(
-        100,
-        kaleido_features(),
-        &[still[0].clone(), ("mirror", toml::Value::Boolean(false))],
-    );
-
-    assert_eq!(
-        rows_not_mirrored(&mirrored),
-        0,
-        "a mirrored fold with no spin on it is not symmetric about the frame's \
-         horizontal: its wedges are not reflections of one another",
-    );
-
-    let asymmetric = rows_not_mirrored(&rotated);
-    assert!(
-        asymmetric > 1_000,
-        "with `mirror` off only {asymmetric} pixels break the reflection: the fold \
-         mirrors its wedges whatever the parameter says",
-    );
-}
-
-/// The only clocks in `kaleido` are the three knobs that name one: the fold's
-/// `spin`, the rings' `drift`, and the palette's `hue_cycle`.
-///
-/// Turn all three off and the frame is a function of its features alone, so the
-/// same features render the same picture three seconds apart. This is `AGENTS.md`
-/// determinism stated where it can actually be checked: a `sin(time)` wobble
-/// somewhere in the shader is invisible in a golden hash — which pins one frame —
-/// and invisible in `param_reaches_declared_uniform_slot`, which never moves
-/// `time`.
-#[test]
-fn the_only_clocks_kaleido_reads_are_the_three_knobs_that_name_one() {
-    let stopped = [
-        ("spin", toml::Value::Float(0.0)),
-        ("drift", toml::Value::Float(0.0)),
-        ("hue_cycle", toml::Value::Float(0.0)),
-    ];
-
-    let early = kaleido_light(10, kaleido_features(), &stopped);
-    let late = kaleido_light(100, kaleido_features(), &stopped);
-
-    assert_eq!(
-        hex(&early),
-        hex(&late),
-        "with its spin, its drift, and its hue cycle all at zero, kaleido renders \
-         frame 10 and frame 100 differently: something else in the shader reads \
-         the clock",
-    );
-}
-
-/// The hue cycles (`VISION.md` §6): the palette walks on under a passage whose
-/// features never move, which is the half of "hypnotic" that is not the fold.
-///
-/// Everything else that reads `time` is turned off, so what changes between the
-/// two frames is the hue and nothing else. Without this, `hue_cycle` could be
-/// wired to `centroid` alone and still pass every other test here.
-#[test]
-fn the_hue_cycles_with_time_under_features_that_do_not_move() {
-    let cycling = [
-        ("spin", toml::Value::Float(0.0)),
-        ("drift", toml::Value::Float(0.0)),
-        ("hue_cycle", toml::Value::Float(0.5)),
-    ];
-
-    let early = kaleido_light(10, kaleido_features(), &cycling);
-    let late = kaleido_light(100, kaleido_features(), &cycling);
-
-    assert_ne!(
-        hex(&early),
-        hex(&late),
-        "three seconds apart, under identical features, kaleido renders the same \
-         colors: the hue does not cycle with time",
-    );
-}
-
-/// `--sample 3s --adapter software` must produce stable, non-black, evolving
-/// output, as for every preset before it: that the frame is *lit* without blowing
-/// out. A fold fills the frame, so the bar for "lit" is the half of it the
-/// vignette leaves alone.
-#[test]
-fn kaleido_renders_a_lit_frame_that_is_neither_black_nor_blown_out() {
-    let frame = kaleido_light(100, kaleido_features(), &[]);
-
-    let lit = frame
-        .chunks_exact(4)
-        .filter(|pixel| pixel[..3] != [0, 0, 0])
-        .count();
-    let white = frame
-        .chunks_exact(4)
-        .filter(|pixel| pixel[..3] == [255, 255, 255])
-        .count();
-    let total = (WIDTH * HEIGHT) as usize;
-
-    assert!(
-        lit * 2 > total,
-        "only {lit} of {total} pixels are lit: kaleido renders black",
-    );
-    assert!(
-        white * 4 < total,
-        "{white} of {total} pixels are pure white: the fold blew out",
-    );
-}
-
-/// A loud, sustained passage: the material `ink` grows out of. `rms_env` is the
-/// growth rate (`VISION.md` §6), so this is the field being fed.
-fn loud() -> FeatureFrame {
-    FeatureFrame {
-        rms_env: 0.90,
-        bass_env: 0.35,
-        low_mid_env: 0.55,
-        mid_env: 0.45,
-        high_env: 0.40,
-        air_env: 0.25,
-        flux: 0.10,
-        centroid: 0.35,
-        ..FeatureFrame::default()
-    }
-}
-
-/// The same passage played quietly. Only `rms_env` moves, so anything the two
-/// render differently is something `rms_env` drives and nothing else does.
-fn quiet() -> FeatureFrame {
-    FeatureFrame {
-        rms_env: 0.05,
-        ..loud()
-    }
-}
-
-/// A hit on frame 0 — the drop of ink the field grows from — and `sustain` for
-/// every frame after it.
-///
-/// `onset` is 1.0 on exactly the frame the flux peaked (`analysis::onset`), so the
-/// drop happens once and never repeats. Everything below therefore watches one
-/// drop of ink live out its life, which is the only way to see a reaction.
-fn a_drop_then(sustain: FeatureFrame) -> impl Fn(usize) -> FeatureFrame {
-    move |index| {
-        if index == 0 {
-            FeatureFrame {
-                onset: 1.0,
-                ..sustain
-            }
-        } else {
-            sustain
-        }
-    }
-}
-
-/// `ink` drawn from frame 0 through frame `frames`, and read back over no
-/// backdrop.
-///
-/// A feedback preset has no other kind of frame: what comes back is the whole
-/// history, which is the point. No backdrop, so a test may read "no ink here" off
-/// a pixel's alpha rather than off the palette gradient the compositor would have
-/// put under it.
-fn ink_field(
-    frames: usize,
-    seed: u64,
-    features: impl Fn(usize) -> FeatureFrame,
-    overrides: &[(&str, toml::Value)],
-) -> Vec<u8> {
-    let ink = Preset::by_name("ink").expect("ink ships");
-
-    let mut table = toml::Table::new();
-    for (name, value) in overrides {
-        table.insert((*name).to_owned(), value.clone());
-    }
-    let params = ink
-        .schema()
-        .expect("the shipped schema parses")
-        .resolve(&table)
-        .expect("the overrides are in range");
-
-    let _device = one_device_at_a_time();
-    let gpu = Gpu::new(AdapterChoice::Software).expect("golden frames need lavapipe");
-    let stage = Stage::new(&gpu, ink, ember(), None);
-
-    for index in 0..=frames {
-        let globals = Globals::for_frame(
-            index,
-            FPS,
-            (WIDTH, HEIGHT),
-            seed,
-            features(index),
-            ember(),
-            params,
-        );
-        stage.draw(&gpu, &globals, &silent_spectrum(), &silent_onsets());
-    }
-
-    stage.read(&gpu)
-}
-
-/// How many pixels of `frame` carry *grown* ink, past the density the reaction
-/// only reaches by running away with itself.
-fn grown(frame: &[u8]) -> usize {
-    frame.chunks_exact(4).filter(|pixel| pixel[3] > 128).count()
-}
-
-/// How much of the backdrop the ink hides where it is thickest, out of 255.
-///
-/// [`grown`] cannot see a field that is thinning uniformly: the plateau a dense
-/// blob settles on sits just above its threshold, so the first frame of decay
-/// carries every pixel across at once and the count falls off a cliff. The peak
-/// density falls smoothly, and is what "there is still ink here" means.
-fn thickest(frame: &[u8]) -> u8 {
-    frame
-        .chunks_exact(4)
-        .map(|pixel| pixel[3])
-        .max()
-        .expect("the frame has pixels")
-}
-
-/// How far the ink reaches from the centre of `frame`, in the shader's own units
-/// where the short edge spans 1.0.
-fn ink_reach(frame: &[u8]) -> f32 {
-    let (width, height) = (WIDTH as usize, HEIGHT as usize);
-    let short = WIDTH.min(HEIGHT) as f32;
-
-    frame
-        .chunks_exact(4)
-        .enumerate()
-        .filter(|(_, pixel)| pixel[3] > 2)
-        .map(|(index, _)| {
-            let x = (index % width) as f32 + 0.5 - 0.5 * WIDTH as f32;
-            let y = (index / width) as f32 + 0.5 - 0.5 * height as f32;
-            (x * x + y * y).sqrt() / short
-        })
-        .fold(0.0, f32::max)
-}
-
-/// How far from the centre of the frame the onset drops its ink, from `ink.wgsl`.
-/// Nothing but diffusion can carry the field past it.
-const DROP_RADIUS: f32 = 0.34;
-
-/// `ink` grows out of the frame before it and asks the renderer for nothing else.
-///
-/// RFC-001 NG1 predicted this: a reaction-diffusion reads the previous frame, and
-/// the previous frame already exists. So the feedback texture must be declared —
-/// a shipped `ink` that forgot to would compile, render a memoryless boil, and
-/// have its golden hashes blessed — and the other two bindings must not be, since
-/// each costs a texture and an upload on every frame of every render.
-///
-/// `ink` also carries a `perf_hint`, because `steps` is the knob a user reading
-/// "reaction sub-steps per frame" will reach for first, and it is the wrong one.
-/// Measured on lavapipe at 720p, eight sub-steps cost under 10% more than one —
-/// the nine texture samples and the readback dominate, and the reaction loop is
-/// cheap ALU. So the hint has to name `steps` in order to *disclaim* it, and point
-/// at `--sample` and the resolution, which are what actually pay. `docs/RELEASE.md`
-/// requires the numbers in a hint to be re-measured rather than re-read; whether
-/// the hint is *true* is that checklist's job, and only its shape is asserted here.
-#[test]
-fn ink_grows_from_the_previous_frame_and_asks_for_no_other_texture() {
-    let ink = Preset::by_name("ink").expect("ink ships");
-    let schema = ink.schema().expect("the shipped schema parses");
-
-    assert!(schema.needs_feedback, "ink grows out of the previous frame");
-    assert!(!schema.needs_spectrum, "ink reads no spectrum");
-    assert!(!schema.needs_onsets, "ink reads no onset history");
-
-    let hint = schema
-        .perf_hint
-        .expect("`steps` invites a user to tune the wrong knob; the hint says so");
-    assert!(
-        hint.contains("steps"),
-        "the perf hint does not mention `steps`, which is the knob a reader of this \
-         schema will reach for and the one that buys the least: {hint}",
-    );
-    assert!(
-        hint.contains("--sample"),
-        "the perf hint sends the user to no lever that actually pays: {hint}",
-    );
-}
-
-/// The loudness of the song is the growth rate (`VISION.md` §6): the one sentence
-/// the brief writes about how `ink` should move.
-///
-/// Two renders whose features differ in `rms_env` and in nothing else. Under the
-/// loud one the drop takes hold and the reaction runs away with itself; under the
-/// quiet one the same drop of ink, fed the same blooms and stirred the same way,
-/// never reaches the density it needs to survive its own dissolving.
-///
-/// A golden hash cannot see this — `rms_env` moving the picture *at all* would
-/// satisfy it — and neither can `param_reaches_declared_uniform_slot`, which never
-/// moves a feature.
-#[test]
-fn the_loudness_of_the_song_is_the_growth_rate() {
-    const FRAMES: usize = 30;
-
-    let played = ink_field(FRAMES, GOLDEN_SEED, a_drop_then(loud()), &[]);
-    let whispered = ink_field(FRAMES, GOLDEN_SEED, a_drop_then(quiet()), &[]);
-
-    assert!(
-        grown(&played) > 5_000,
-        "after {FRAMES} loud frames only {} pixels carry grown ink: the drop never \
-         took hold",
-        grown(&played),
-    );
-    assert_eq!(
-        grown(&whispered),
-        0,
-        "the same drop, under a passage quiet in nothing but its `rms_env`, grew \
-         {} pixels of dense ink: the loudness is not the growth rate",
-        grown(&whispered),
-    );
-}
-
-/// And when the song stops, the ink lets the backdrop back.
-///
-/// Sixty loud frames grow a dense field; sixty silent ones must dissolve it. This
-/// is what makes `ink` a preset and not a stain: the alpha it writes is the
-/// backdrop's coverage (`VISION.md` §5.3), so a field that never dissolved would
-/// leave a silent outro behind a sheet of ink.
-///
-/// It is also the sharpest feedback test in this file, because of the control it
-/// renders. `never_played` is fed *the same silent features on the same frame* as
-/// `a_frame_later` — it differs only in the sixty frames before it, which it spent
-/// in silence rather than in music. A memoryless shader cannot tell the two apart
-/// and must draw them alike. `ink` draws a dense field and clear water: the
-/// picture at frame N is a function of the frames before it and not of frame N's
-/// features. No golden hash of a single frame would notice the difference.
-#[test]
-fn the_ink_dissolves_back_to_the_backdrop_when_the_song_stops() {
-    const GROWN_FOR: usize = 60;
-
-    let playing = |index: usize| a_drop_then(loud())(index);
-    let then_silence = |index: usize| {
-        if index <= GROWN_FOR {
-            playing(index)
-        } else {
-            FeatureFrame::default()
-        }
-    };
-
-    let at_the_last_note = ink_field(GROWN_FOR, GOLDEN_SEED, playing, &[]);
-    let a_frame_later = ink_field(GROWN_FOR + 1, GOLDEN_SEED, then_silence, &[]);
-    let never_played = ink_field(GROWN_FOR + 1, GOLDEN_SEED, |_| FeatureFrame::default(), &[]);
-    let two_seconds_later = ink_field(GROWN_FOR + 60, GOLDEN_SEED, then_silence, &[]);
-
-    assert!(
-        grown(&at_the_last_note) > 5_000,
-        "sixty loud frames grew only {} pixels of dense ink",
-        grown(&at_the_last_note),
-    );
-
-    // The field decays fast enough that the dense-pixel *count* falls off a cliff
-    // on this frame — the plateau sits just over `grown`'s threshold. What must
-    // survive the first silent frame is the ink itself, and what says so is how
-    // much backdrop it still hides.
-    assert!(
-        thickest(&a_frame_later) > 100,
-        "one silent frame took the ink down to {}/255 at its thickest: the field is \
-         not carried from the frame before",
-        thickest(&a_frame_later),
-    );
-    assert!(
-        thickest(&never_played) < 10,
-        "sixty-one silent frames grew ink {}/255 thick on their own: the control is \
-         not clear water, so `a_frame_later` proves nothing about memory",
-        thickest(&never_played),
-    );
-
-    assert!(
-        thickest(&two_seconds_later) < 20,
-        "two seconds into the silence the ink still covers {}/255 of the backdrop at \
-         its thickest: it does not dissolve",
-        thickest(&two_seconds_later),
-    );
-}
-
-/// Diffusion is the only way the ink can leave the drop that threw it.
-///
-/// The onset drops its ink inside `r < DROP_RADIUS` and nothing else in the shader
-/// puts any outside — the blooms are turned off here, and so is the stirring. So
-/// the field can only cross that circle by bleeding across it, one texel per
-/// frame, which is the diffusion half of a reaction-diffusion.
-///
-/// Nothing else in this file would notice its absence. A shader that read only its
-/// own texel of the previous frame would still grow, still react to every feature,
-/// still dissolve into silence, and still have its golden hashes blessed — it
-/// would simply never spread, and `ink` would be a preset about a circle.
-#[test]
-fn diffusion_is_the_only_way_the_ink_leaves_the_drop_that_threw_it() {
-    const FRAMES: usize = 60;
-
-    let still_water = [
-        ("swirl", toml::Value::Float(0.0)),
-        ("seed_rate", toml::Value::Float(0.0)),
-    ];
-    let mut sealed = still_water.to_vec();
-    sealed.push(("diffusion", toml::Value::Float(0.0)));
-
-    let bleeding = ink_reach(&ink_field(
-        FRAMES,
-        GOLDEN_SEED,
-        a_drop_then(loud()),
-        &still_water,
-    ));
-    let sealed = ink_reach(&ink_field(
-        FRAMES,
-        GOLDEN_SEED,
-        a_drop_then(loud()),
-        &sealed,
-    ));
-
-    assert!(
-        sealed < DROP_RADIUS,
-        "with `diffusion = 0` the ink reached {sealed:.3} from the centre, past the \
-         {DROP_RADIUS} the drop covers: something other than diffusion moves the field",
-    );
-    assert!(
-        bleeding > DROP_RADIUS,
-        "after {FRAMES} frames the ink has reached {bleeding:.3} from the centre and \
-         the drop covers {DROP_RADIUS}: the field never left the disc it was dropped \
-         in, so the shader reads no neighbour of the previous frame",
-    );
-}
-
-/// The reaction sub-steps are what advance the reaction, and the issue asked for
-/// them by name: "a couple of feedback iterations per output frame for the RD
-/// look".
-///
-/// One Euler step of the reaction per frame barely moves the field; the shipped
-/// four get it further in the same thirty frames — more of the frame grown dense,
-/// and a peak density one step never reaches, because the growth term is stepped
-/// four times against one frame's worth of dissolving.
-///
-/// The measure is density, not spread. More sub-steps grow *less* area, not more:
-/// the reaction is bistable, so every extra step also eats the thin ink that sits
-/// below its threshold, sharpening fronts rather than pushing them outward. Only
-/// diffusion spreads the field, which is
-/// `diffusion_is_the_only_way_the_ink_leaves_the_drop_that_threw_it`.
-///
-/// Against the shipped `steps = 4` rather than the maximum 8, and not because 8 is
-/// slow: past the point where the fronts meet, more steps grow *fewer* dense
-/// pixels, because `crowd` starves a blob's interior and hollows it out. That
-/// hollowing is the reaction-diffusion look, so the monotone claim is the one
-/// below and not "more steps, more ink, forever".
-///
-/// `param_reaches_declared_uniform_slot` proves only that `steps` changes *a*
-/// pixel, which a `steps` wired to the hue would also do.
-#[test]
-fn more_reaction_sub_steps_advance_the_reaction_further_in_the_same_frames() {
-    const FRAMES: usize = 30;
-
-    let once = ink_field(
-        FRAMES,
-        GOLDEN_SEED,
-        a_drop_then(loud()),
-        &[("steps", toml::Value::Integer(1))],
-    );
-    let four_times = ink_field(
-        FRAMES,
-        GOLDEN_SEED,
-        a_drop_then(loud()),
-        &[("steps", toml::Value::Integer(4))],
-    );
-
-    assert!(
-        grown(&four_times) > grown(&once) * 6 / 5,
-        "four reaction sub-steps a frame grew {} pixels of dense ink and one grew \
-         {}: the sub-steps do not advance the reaction",
-        grown(&four_times),
-        grown(&once),
-    );
-    assert!(
-        thickest(&four_times) > thickest(&once),
-        "one sub-step a frame reaches {}/255 at its thickest and four reach {}: the \
-         extra steps buy no density, so they are not stepping the growth term",
-        thickest(&once),
-        thickest(&four_times),
-    );
-}
-
-/// The field at frame `N` is a function of `(seed, features[0..N])` and nothing
-/// else — which is what the issue asks of the reaction-diffusion state, and what
-/// `AGENTS.md` asks of every preset.
-///
-/// Two renders of the same frames agree exactly, so no wall clock and no unseeded
-/// randomness reaches the field through a hundred rounds of feedback. Two seeds
-/// disagree, so `--seed` reaches the blooms the ink grows from rather than being
-/// plumbed through every layer and dropped by the last one.
-#[test]
-fn ink_is_reproducible_from_its_seed_and_its_frames() {
-    const FRAMES: usize = 40;
-
-    let once = ink_field(FRAMES, GOLDEN_SEED, a_drop_then(loud()), &[]);
-    let twice = ink_field(FRAMES, GOLDEN_SEED, a_drop_then(loud()), &[]);
-    let elsewhere = ink_field(FRAMES, GOLDEN_SEED + 1, a_drop_then(loud()), &[]);
-
-    assert_eq!(
-        hex(&once),
-        hex(&twice),
-        "{FRAMES} frames of feedback rendered two different fields from the same \
-         seed and the same features",
-    );
-    assert_ne!(
-        hex(&once),
-        hex(&elsewhere),
-        "two seeds grow the same field: the seed does not reach the blooms",
-    );
-}
-
-/// `--sample 3s --adapter software` must produce stable, non-black, evolving
-/// output, as for every preset before it: that the frame is *lit* without blowing
-/// out. `ink` premultiplies its light by its own coverage, so it cannot blow out
-/// by construction — this is what says the construction is the one that shipped.
-#[test]
-fn ink_renders_a_lit_frame_that_is_neither_black_nor_blown_out() {
-    let frame = ink_field(100, GOLDEN_SEED, a_drop_then(loud()), &[]);
-
-    let lit = frame
-        .chunks_exact(4)
-        .filter(|pixel| pixel[..3] != [0, 0, 0])
-        .count();
-    let white = frame
-        .chunks_exact(4)
-        .filter(|pixel| pixel[..3] == [255, 255, 255])
-        .count();
-    let total = (WIDTH * HEIGHT) as usize;
-
-    assert!(
-        lit * 4 > total,
-        "after 100 frames only {lit} of {total} pixels are lit: ink renders black",
-    );
-    assert!(
-        white * 4 < total,
-        "{white} of {total} pixels are pure white: the field blew out",
-    );
-}
-
-/// The two moments of the card's envelope that are worth pinning: halfway up the
-/// fade, and fully up during the hold.
-///
-/// With the default `[text]` — `in_at = 1.0s`, `fade = 0.6s` — frame 39 is 1.3 s
-/// (the middle of the fade in) and frame 48 is 1.6 s (the first fully opaque
-/// frame). At 30 fps, both are exact.
+/// Text card at the midpoint and end of its fade-in, at 30 fps.
 const CARD_FRAMES: [usize; 2] = [39, 48];
 
 fn card_golden_file() -> PathBuf {
@@ -2605,282 +1445,20 @@ fn dump_ribbons_tuning_frames() {
     }
 }
 
-/// The same instrument for `particles`, in `target/particles-tuning/`.
-///
-/// ```bash
-/// cargo test -p avz-core --test golden_frames -- --ignored dump_particles
-/// ```
-///
-/// A hash says the bursts did not change; it does not say they read as bursts.
-/// A burst preset also cannot be judged from one frame — what it is *for* is the
-/// arc between the hit and the last spark going out — so this dumps the frames
-/// around and after two hits half a second apart: the throw, the spread, the
-/// fall, and the frame after the second hit lands on top of the first burst.
-///
-/// The features are a dense passage with a hit on frames 0 and 15, so `high_env`
-/// is up and the twinkle is on screen.
-///
-/// `#[ignore]`d because it writes files and asserts nothing.
-#[test]
-#[ignore = "writes PNGs for the manual tuning pass; asserts nothing"]
-fn dump_particles_tuning_frames() {
-    const WIDE: u32 = 960;
-    const TALL: u32 = 540;
-    const HITS: [usize; 2] = [0, 15];
-    const KEPT: [usize; 6] = [0, 4, 12, 15, 24, 44];
+/// The remaining panel preset leaves every pixel outside its rectangle alone.
+const PANEL_PRESETS: &[&str] = &["bars"];
 
-    let preset = Preset::by_name("particles").expect("particles ships");
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/particles-tuning");
-    fs::create_dir_all(&out).expect("create target/particles-tuning");
-
-    let _device = one_device_at_a_time();
-    let gpu = Gpu::new(AdapterChoice::Software).expect("the tuning pass needs lavapipe");
-    let target = Offscreen::new(&gpu, WIDE, TALL).expect("a 960x540 frame");
-    let background = Backdrop::default().layer(&gpu, WIDE, TALL, ember());
-    let visual = Layer::new(&gpu, WIDE, TALL, "visualizer");
-    let visualizer = Visualizer::new(&gpu, preset, &visual).expect("particles compiles");
-    let compositor = Compositor::new(&gpu, &[&background, &visual]).expect("two 960x540 layers");
-
-    // The window the shipped preset sees: the hits at or before this frame,
-    // newest first, exactly as `FeatureTimeline::onset_history` builds it.
-    let history = |index: usize| {
-        let mut row = EMPTY_HISTORY;
-        let landed: Vec<usize> = HITS.iter().copied().filter(|&hit| hit <= index).collect();
-        for (slot, ordinal) in row.chunks_exact_mut(2).zip((0..landed.len()).rev()) {
-            slot[0] = (landed[ordinal] as f64 / f64::from(FPS)) as f32;
-            slot[1] = ordinal as f32;
-        }
-        row.to_vec()
-    };
-
-    let params = defaults(preset);
-    for index in KEPT {
-        let features = FeatureFrame {
-            rms_env: 0.85,
-            high_env: 0.7,
-            centroid: 0.45,
-            flux: 0.2,
-            onset: f32::from(HITS.contains(&index)),
-            ..FeatureFrame::default()
-        };
-
-        let globals = Globals::for_frame(
-            index,
-            FPS,
-            (WIDE, TALL),
-            GOLDEN_SEED,
-            features,
-            ember(),
-            params,
-        );
-        visualizer.draw(&gpu, &visual, &globals, &silent_spectrum(), &history(index));
-
-        compositor.composite(&gpu, &target);
-        let pixels = target.read_rgba(&gpu).expect("the frame reads back");
-        let path = out.join(format!("{index:03}.png"));
-        image::RgbaImage::from_raw(WIDE, TALL, pixels)
-            .expect("the frame is WIDE x TALL RGBA")
-            .save(&path)
-            .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-    }
-}
-
-/// The same instrument for `kaleido`, in `target/kaleido-tuning/`.
-///
-/// ```bash
-/// cargo test -p avz-core --test golden_frames -- --ignored dump_kaleido
-/// ```
-///
-/// A hash says the fold did not change; it does not say the fold is hypnotic.
-/// What is being looked at is whether the symmetry reads as glass rather than as
-/// a wallpaper tile — whether the spin is slow enough to follow and the hue walks
-/// the palette without banding at the wrap. So the frames are seconds apart, over
-/// a swell with a hit in it.
-///
-/// `#[ignore]`d because it writes files and asserts nothing.
-#[test]
-#[ignore = "writes PNGs for the manual tuning pass; asserts nothing"]
-fn dump_kaleido_tuning_frames() {
-    const WIDE: u32 = 960;
-    const TALL: u32 = 540;
-    const KEPT: [usize; 6] = [0, 15, 30, 90, 150, 240];
-
-    let preset = Preset::by_name("kaleido").expect("kaleido ships");
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/kaleido-tuning");
-    fs::create_dir_all(&out).expect("create target/kaleido-tuning");
-
-    let _device = one_device_at_a_time();
-    let gpu = Gpu::new(AdapterChoice::Software).expect("the tuning pass needs lavapipe");
-    let target = Offscreen::new(&gpu, WIDE, TALL).expect("a 960x540 frame");
-    let background = Backdrop::default().layer(&gpu, WIDE, TALL, ember());
-    let visual = Layer::new(&gpu, WIDE, TALL, "visualizer");
-    let visualizer = Visualizer::new(&gpu, preset, &visual).expect("kaleido compiles");
-    let compositor = Compositor::new(&gpu, &[&background, &visual]).expect("two 960x540 layers");
-
-    let params = defaults(preset);
-    for index in KEPT {
-        let seconds = index as f32 / FPS as f32;
-        // A swell that breathes once every eight seconds, a hit on the beat.
-        let swell = 0.5 + 0.5 * (seconds * 0.8).sin();
-        let features = FeatureFrame {
-            rms_env: 0.45 + 0.45 * swell,
-            bass_env: swell,
-            low_mid_env: 0.3 + 0.4 * swell,
-            mid_env: 0.7 - 0.3 * swell,
-            high_env: 0.5 * swell,
-            air_env: 0.3,
-            flux: 0.15,
-            onset: f32::from(index % FPS as usize == 0),
-            centroid: 0.25 + 0.4 * swell,
-            ..FeatureFrame::default()
-        };
-
-        let globals = Globals::for_frame(
-            index,
-            FPS,
-            (WIDE, TALL),
-            GOLDEN_SEED,
-            features,
-            ember(),
-            params,
-        );
-        visualizer.draw(
-            &gpu,
-            &visual,
-            &globals,
-            &silent_spectrum(),
-            &silent_onsets(),
-        );
-
-        compositor.composite(&gpu, &target);
-        let pixels = target.read_rgba(&gpu).expect("the frame reads back");
-        let path = out.join(format!("{index:03}.png"));
-        image::RgbaImage::from_raw(WIDE, TALL, pixels)
-            .expect("the frame is WIDE x TALL RGBA")
-            .save(&path)
-            .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-    }
-}
-
-/// The same instrument for `ink`, in `target/ink-tuning/`.
-///
-/// ```bash
-/// cargo test -p avz-core --test golden_frames -- --ignored dump_ink
-/// ```
-///
-/// A hash says the field did not change; it does not say the field is ink. What
-/// is being looked at is whether the marble reads as something growing in water —
-/// whether the fronts have an edge, whether the interior holds a pattern instead
-/// of filling, and whether a quiet bar gives the backdrop back. So the frames
-/// span a swell, and the last of them are drawn after the song has dropped away.
-///
-/// Every frame from 0 is drawn, because a feedback preset has no other kind of
-/// frame; only the listed ones are written out.
-///
-/// `#[ignore]`d because it writes files and asserts nothing.
-#[test]
-#[ignore = "writes PNGs for the manual tuning pass; asserts nothing"]
-fn dump_ink_tuning_frames() {
-    const WIDE: u32 = 960;
-    const TALL: u32 = 540;
-    const LAST: usize = 300;
-    const KEPT: [usize; 7] = [1, 15, 60, 120, 210, 260, 300];
-
-    let preset = Preset::by_name("ink").expect("ink ships");
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/ink-tuning");
-    fs::create_dir_all(&out).expect("create target/ink-tuning");
-
-    let _device = one_device_at_a_time();
-    let gpu = Gpu::new(AdapterChoice::Software).expect("the tuning pass needs lavapipe");
-    let target = Offscreen::new(&gpu, WIDE, TALL).expect("a 960x540 frame");
-    let background = Backdrop::default().layer(&gpu, WIDE, TALL, ember());
-    let visual = Layer::new(&gpu, WIDE, TALL, "visualizer");
-    let visualizer = Visualizer::new(&gpu, preset, &visual).expect("ink compiles");
-    let compositor = Compositor::new(&gpu, &[&background, &visual]).expect("two 960x540 layers");
-
-    let params = defaults(preset);
-    for index in 0..=LAST {
-        let seconds = index as f32 / FPS as f32;
-        // A swell that breathes once every eight seconds, a hit on the beat — and
-        // then, from seven seconds in, the song drops away and the ink dissolves.
-        let swell = 0.5 + 0.5 * (seconds * 0.8).sin();
-        let playing = f32::from(seconds < 7.0);
-        let features = FeatureFrame {
-            rms_env: (0.35 + 0.55 * swell) * playing,
-            bass_env: swell * playing,
-            low_mid_env: (0.3 + 0.4 * swell) * playing,
-            mid_env: (0.7 - 0.3 * swell) * playing,
-            high_env: 0.5 * swell * playing,
-            air_env: 0.3 * playing,
-            flux: 0.15 * playing,
-            onset: f32::from(index % FPS as usize == 0) * playing,
-            centroid: 0.25 + 0.4 * swell,
-            ..FeatureFrame::default()
-        };
-
-        let globals = Globals::for_frame(
-            index,
-            FPS,
-            (WIDE, TALL),
-            GOLDEN_SEED,
-            features,
-            ember(),
-            params,
-        );
-        visualizer.draw(
-            &gpu,
-            &visual,
-            &globals,
-            &silent_spectrum(),
-            &silent_onsets(),
-        );
-
-        if !KEPT.contains(&index) {
-            continue;
-        }
-        compositor.composite(&gpu, &target);
-        let pixels = target.read_rgba(&gpu).expect("the frame reads back");
-        let path = out.join(format!("{index:03}.png"));
-        image::RgbaImage::from_raw(WIDE, TALL, pixels)
-            .expect("the frame is WIDE x TALL RGBA")
-            .save(&path)
-            .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-    }
-}
-
-/// The panel presets (#31, #32): a visualization that lives in one anchored
-/// rectangle and leaves the rest of the frame to the backdrop.
-const PANEL_PRESETS: &[&str] = &["bars", "meter"];
-
-/// The pixel rectangle `preset`'s defaults claim, from the same arithmetic its
-/// shader does: fractions of the frame for the size, a fraction of the short
-/// edge for the margin and — for `meter` — the thickness. Each panel preset
-/// names its geometry differently, so the mapping is spelled per preset.
-fn default_panel_rect(name: &str, default_of: &dyn Fn(&str) -> f32) -> (u32, u32, u32, u32) {
-    let short = WIDTH.min(HEIGHT) as f32;
-    let m = default_of("margin") * short;
-
-    // (panel size, anchored corner) per preset: `bars` sits bottom-left,
-    // `meter` bottom-right and vertical, both by their schema defaults.
-    let (panel_w, panel_h, x0, y0) = match name {
-        "bars" => {
-            let w = default_of("width") * WIDTH as f32;
-            let h = default_of("height") * HEIGHT as f32;
-            (w, h, m, HEIGHT as f32 - m - h)
-        }
-        "meter" => {
-            let w = default_of("thickness") * short;
-            let h = default_of("length") * HEIGHT as f32;
-            (w, h, WIDTH as f32 - m - w, HEIGHT as f32 - m - h)
-        }
-        other => panic!("`{other}` has no panel-rect rule; add one here"),
-    };
-
+/// Rectangle owned by bars at its default bottom-left anchor.
+fn default_panel_rect(default_of: &dyn Fn(&str) -> f32) -> (u32, u32, u32, u32) {
+    let margin = default_of("margin") * WIDTH.min(HEIGHT) as f32;
+    let width = default_of("width") * WIDTH as f32;
+    let height = default_of("height") * HEIGHT as f32;
+    let y = HEIGHT as f32 - margin - height;
     (
-        x0 as u32,
-        y0 as u32,
-        (x0 + panel_w) as u32,
-        (y0 + panel_h) as u32,
+        margin as u32,
+        y as u32,
+        (margin + width) as u32,
+        (y + height) as u32,
     )
 }
 
@@ -2943,7 +1521,7 @@ fn a_panel_preset_lights_only_its_panel() {
                 ref other => panic!("`{param}` is {}, expected float", other.type_name()),
             }
         };
-        let (x0, y0, x1, y1) = default_panel_rect(name, &default_of);
+        let (x0, y0, x1, y1) = default_panel_rect(&default_of);
         const SLACK: u32 = 2;
 
         let mut inside_changed = 0u32;
@@ -2971,5 +1549,333 @@ fn a_panel_preset_lights_only_its_panel() {
             "`{name}` barely lit its own panel on a loud frame: \
              {inside_changed} of {panel_area} pixels changed"
         );
+    }
+}
+
+/// Contact-sheet source frames for visual review; uses the real software renderer.
+/// Set AVZ_GALLERY_DIR to keep before/after captures in separate directories.
+#[test]
+#[ignore = "writes visual review PNGs; run explicitly when tuning presets"]
+fn dump_preset_gallery() {
+    let out = std::env::var_os("AVZ_GALLERY_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/preset-gallery")
+        });
+    fs::create_dir_all(&out).expect("create gallery directory");
+    let _device = one_device_at_a_time();
+    let gpu = Gpu::new(AdapterChoice::Software).expect("gallery needs lavapipe");
+    let (width, height) = if std::env::var_os("AVZ_GALLERY_HD").is_some() {
+        (1920, 1080)
+    } else {
+        (640, 360)
+    };
+    let colors =
+        named(&std::env::var("AVZ_GALLERY_PALETTE").unwrap_or_else(|_| "ember".to_owned()));
+    let mut background_config = config::Config::default().background;
+    if let Some(path) = std::env::var_os("AVZ_GALLERY_BACKGROUND") {
+        background_config.source = Some(config::BackgroundSource::Image(PathBuf::from(path)));
+    }
+    let background = avz_core::render::Background::load(&background_config)
+        .expect("load gallery background")
+        .layer(&gpu, width, height, colors);
+    for preset in PRESETS {
+        let target = Offscreen::new(&gpu, width, height).expect("gallery target");
+        let visual = Layer::new(&gpu, width, height, "gallery visual");
+        let visualizer = Visualizer::new(&gpu, preset, &visual).expect("preset compiles");
+        let compositor = Compositor::new(&gpu, &[&background, &visual]).expect("gallery layers");
+        let first = if needs_feedback(preset) { 0 } else { 100 };
+        for index in first..=100 {
+            let globals = Globals::for_frame(
+                index,
+                FPS,
+                (width, height),
+                GOLDEN_SEED,
+                synthetic_frame(index),
+                colors,
+                defaults(preset),
+            );
+            visualizer.draw(
+                &gpu,
+                &visual,
+                &globals,
+                &synthetic_spectrum(index),
+                &synthetic_onsets(index),
+            );
+        }
+        compositor.composite(&gpu, &target);
+        image::RgbaImage::from_raw(width, height, target.read_rgba(&gpu).expect("read gallery"))
+            .expect("RGBA frame")
+            .save(out.join(format!("{}.png", preset.name)))
+            .expect("save gallery");
+    }
+}
+
+#[test]
+fn retired_presets_are_rejected_without_aliases() {
+    let retired = [
+        "particles",
+        "kaleido",
+        "ink",
+        "meter",
+        "tunnel",
+        "starfield",
+        "horizon",
+        "scope",
+        "rain",
+        "tiles",
+        "orbits",
+        "stained",
+        "strings",
+        "embers",
+        "veil",
+        "grain",
+        "ripples",
+        "heartline",
+    ];
+    for name in retired {
+        let error = Preset::by_name(name).expect_err("retired preset must not alias another look");
+        assert!(
+            error.to_string().contains(name),
+            "error identifies the old config value"
+        );
+    }
+}
+
+/// Look at the visual layer alone, so an opaque backdrop cannot hide coverage
+/// errors. Bright mono is the worst palette for clipping; ember covers color.
+#[test]
+fn curated_defaults_preserve_background_and_highlight_headroom() {
+    let _device = one_device_at_a_time();
+    let gpu = Gpu::new(AdapterChoice::Software).expect("visual tests need lavapipe");
+    for palette_name in ["ember", "mono"] {
+        let colors = named(palette_name);
+        for preset in PRESETS {
+            let stage = Stage::new(&gpu, preset, colors, None);
+            for index in 0..60 {
+                let globals = Globals::for_frame(
+                    index,
+                    FPS,
+                    (WIDTH, HEIGHT),
+                    GOLDEN_SEED,
+                    FeatureFrame {
+                        rms_env: 1.0,
+                        bass_env: 1.0,
+                        low_mid_env: 1.0,
+                        mid_env: 1.0,
+                        high_env: 1.0,
+                        air_env: 1.0,
+                        onset: 1.0,
+                        flux: 1.0,
+                        centroid: 0.6,
+                        ..FeatureFrame::default()
+                    },
+                    colors,
+                    defaults(preset),
+                );
+                stage.draw(
+                    &gpu,
+                    &globals,
+                    &vec![1.0; SPECTRUM_BINS],
+                    &synthetic_onsets(index),
+                );
+            }
+            let pixels = stage.read(&gpu);
+            let total = pixels.len() / 4;
+            let visible = pixels.chunks_exact(4).filter(|p| p[3] > 2).count();
+            let clear = pixels.chunks_exact(4).filter(|p| p[3] < 64).count();
+            let clipped = pixels
+                .chunks_exact(4)
+                .filter(|p| p[..3].contains(&255))
+                .count();
+            assert!(
+                visible > 5,
+                "{} became invisible in {palette_name}",
+                preset.name
+            );
+            assert!(
+                clear * 2 > total,
+                "{} obscures too much background in {palette_name}",
+                preset.name
+            );
+            assert_eq!(
+                clipped, 0,
+                "{} clips highlights in {palette_name}",
+                preset.name
+            );
+        }
+    }
+}
+
+/// A tiny bass change must not move the whole field at late song timestamps.
+/// The old time * audio clock produced large discontinuities at one hour.
+#[test]
+fn bass_perturbations_remain_small_late_in_a_song() {
+    let _device = one_device_at_a_time();
+    let gpu = Gpu::new(AdapterChoice::Software).expect("motion tests need lavapipe");
+    for name in ["pulse", "nebula"] {
+        let preset = Preset::by_name(name).expect("curated preset");
+        for index in [30, 108_000] {
+            let render = |bass: f32| {
+                let stage = Stage::new(&gpu, preset, ember(), None);
+                for warmup in 0..20 {
+                    let globals = Globals::for_frame(
+                        index + warmup,
+                        FPS,
+                        (WIDTH, HEIGHT),
+                        GOLDEN_SEED,
+                        FeatureFrame {
+                            bass_env: bass,
+                            low_mid_env: bass,
+                            ..synthetic_frame(100)
+                        },
+                        ember(),
+                        defaults(preset),
+                    );
+                    stage.draw(&gpu, &globals, &synthetic_spectrum(100), &silent_onsets());
+                }
+                stage.read(&gpu)
+            };
+            let before = render(0.5);
+            let after = render(0.501);
+            let difference: f64 = before
+                .iter()
+                .zip(after)
+                .map(|(&a, b)| f64::from(a.abs_diff(b)))
+                .sum();
+            let mean = difference / before.len() as f64 / 255.0;
+            assert!(
+                mean < 0.002,
+                "{name} jumps with a tiny bass change at frame {index}: mean {mean}"
+            );
+        }
+    }
+}
+
+/// These are frequency displays, not RMS-driven decorative shapes. Holding all
+/// scalar features fixed, moving energy from bass to treble must move the light.
+#[test]
+fn spectrum_overlays_follow_frequency_and_honor_silence_and_opacity() {
+    let _device = one_device_at_a_time();
+    let gpu = Gpu::new(AdapterChoice::Software).expect("spectrum tests need lavapipe");
+    for name in ["bars", "ribbons", "spectrum", "mirror", "radial"] {
+        let preset = Preset::by_name(name).expect("spectrum preset");
+        let stage = Stage::new(&gpu, preset, ember(), None);
+        let draw = |spectrum: &[f32], params| {
+            let globals = Globals::for_frame(
+                100,
+                FPS,
+                (WIDTH, HEIGHT),
+                GOLDEN_SEED,
+                synthetic_frame(100),
+                ember(),
+                params,
+            );
+            stage.draw(&gpu, &globals, spectrum, &silent_onsets());
+            stage.read(&gpu)
+        };
+        let silent = draw(&silent_spectrum(), defaults(preset));
+        assert!(
+            silent.iter().all(|&v| v == 0),
+            "{name} paints a silent spectrum"
+        );
+        let quarter = SPECTRUM_BINS / 4;
+        let bass = draw(&hot(0..quarter), defaults(preset));
+        let treble = draw(&hot(3 * quarter..SPECTRUM_BINS), defaults(preset));
+        let center = |frame: &[u8]| {
+            let mut weight = 0.0;
+            let mut sum = 0.0;
+            for (index, pixel) in frame.chunks_exact(4).enumerate() {
+                let coordinate = if name == "radial" {
+                    index / WIDTH as usize
+                } else {
+                    index % WIDTH as usize
+                };
+                weight += f64::from(pixel[3]);
+                sum += coordinate as f64 * f64::from(pixel[3]);
+            }
+            assert!(weight > 10.0, "{name} ignored active frequency bands");
+            sum / weight
+        };
+        if name == "radial" {
+            assert!(
+                center(&bass) > center(&treble) + 5.0,
+                "radial bass must be below treble"
+            );
+        } else {
+            assert!(
+                center(&treble) > center(&bass) + 10.0,
+                "{name} bass must be left of treble"
+            );
+        }
+        let mut overrides = toml::Table::new();
+        overrides.insert("opacity".into(), toml::Value::Float(0.0));
+        let params = preset.schema().unwrap().resolve(&overrides).unwrap();
+        let hidden = draw(&vec![1.0; SPECTRUM_BINS], params);
+        assert!(
+            hidden.iter().all(|&v| v == 0),
+            "{name}: zero opacity paints the source"
+        );
+    }
+}
+
+#[test]
+fn anchored_spectra_leave_every_pixel_outside_their_panel_untouched() {
+    let _device = one_device_at_a_time();
+    let gpu = Gpu::new(AdapterChoice::Software).expect("panel tests need lavapipe");
+    for name in ["bars", "spectrum", "mirror", "radial"] {
+        let preset = Preset::by_name(name).unwrap();
+        for (anchor, column, row) in [("top-left", 0, 0), ("center", 1, 1), ("bottom-right", 2, 2)]
+        {
+            let schema = preset.schema().unwrap();
+            let mut overrides = toml::Table::new();
+            overrides.insert("anchor".into(), toml::Value::String(anchor.into()));
+            overrides.insert("width".into(), toml::Value::Float(0.4));
+            overrides.insert("height".into(), toml::Value::Float(0.4));
+            overrides.insert("margin".into(), toml::Value::Float(0.08));
+            let params = schema.resolve(&overrides).unwrap();
+            let stage = Stage::new(&gpu, preset, ember(), None);
+            let globals = Globals::for_frame(
+                100,
+                FPS,
+                (WIDTH, HEIGHT),
+                GOLDEN_SEED,
+                synthetic_frame(100),
+                ember(),
+                params,
+            );
+            stage.draw(&gpu, &globals, &vec![1.0; SPECTRUM_BINS], &silent_onsets());
+            let pixels = stage.read(&gpu);
+            let w = WIDTH as f32 * 0.4;
+            let h = HEIGHT as f32 * 0.4;
+            let margin = HEIGHT as f32 * 0.08;
+            let origin = |extent: f32, size: f32, cell| match cell {
+                0 => margin,
+                1 => (extent - size) * 0.5,
+                _ => extent - margin - size,
+            };
+            let x0 = origin(WIDTH as f32, w, column);
+            let y0 = origin(HEIGHT as f32, h, row);
+            let mut painted = 0;
+            for (i, pixel) in pixels.chunks_exact(4).enumerate() {
+                let x = (i % WIDTH as usize) as f32 + 0.5;
+                let y = (i / WIDTH as usize) as f32 + 0.5;
+                let outside = x < x0 || x > x0 + w || y < y0 || y > y0 + h;
+                let center = name == "radial"
+                    && (x - x0 - w * 0.5).hypot(y - y0 - h * 0.5) < h.min(w) * 0.24;
+                if outside || center {
+                    assert_eq!(
+                        pixel,
+                        &[0, 0, 0, 0],
+                        "{name}/{anchor} paints protected pixel {x},{y}"
+                    );
+                }
+                painted += usize::from(pixel[3] > 0);
+            }
+            assert!(
+                painted > 10,
+                "{name}/{anchor} did not draw inside its panel"
+            );
+        }
     }
 }

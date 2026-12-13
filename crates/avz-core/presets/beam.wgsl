@@ -101,7 +101,8 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let travel = exp(-along / max(reach, 1e-3));
     let lamp = (0.35 + 0.65 * g.mid_env) * (1.0 + lift * g.onset);
 
-    var light = blade * travel * lamp;
+    let haze = 0.75 + 0.25 * sin(across * 35.0 + sin(along * 4.0 - g.time * 0.12));
+    var light = blade * travel * lamp * haze;
 
     // Dust adrift in the light: the `motes` lattice, visible only inside the
     // shaft, drifting slowly along it.
@@ -118,9 +119,11 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         }
     }
 
-    let tone = accent(clamp(0.55 + g.centroid * 0.25, 0.0, 1.0));
+    let tone = mix(vec3<f32>(0.7, 0.72, 0.75), accent(0.45 + g.centroid * 0.15), 0.45);
     var color = tone * light * brightness * (0.2 + 0.8 * g.rms_env);
     color = max(color, vec3<f32>(0.0));
+    // Roll highlights off without clipping individual color channels.
+    color /= 1.0 + max(color.r, max(color.g, color.b));
 
     let alpha = clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
     return vec4<f32>(color, alpha);

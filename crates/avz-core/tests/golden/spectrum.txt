@@ -1,0 +1,6 @@
+# Golden frame hashes for the `spectrum` preset, seed 1337, synthetic features.
+# sha256 of the RGBA bytes of a 320x180 software-adapter render.
+# Regenerate: AVZ_UPDATE_GOLDEN=1 cargo test -p avz-core --test golden_frames
+0 af17772caab123d40d842e54cadd906f22c66a0e83cbdc63f98d211df1f25886
+10 ec394adda7ebe5cb91d9ccdf143a0b104936dea40a5e16e3b5eca6716be6ee67
+100 f6c07c27671e47982392564edf187f2e6ce4764330ae5c5228d462cb22623bc0

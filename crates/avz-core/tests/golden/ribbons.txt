@@ -2,5 +2,5 @@
 # sha256 of the RGBA bytes of a 320x180 software-adapter render.
 # Regenerate: AVZ_UPDATE_GOLDEN=1 cargo test -p avz-core --test golden_frames
 0 73e4179360ed426f96a85fe0a29c23c7287d7963c25453cdc8af6e021034349a
-10 5949b2714e49068b3d8552aa882ef84d66f4569d3ff594e2b25501f1063a89b9
-100 158abb017003cbed41a62bdd2f170083826d042875faab54a982d324aee6026c
+10 029c71d41eae14d63a4e518ad7de37a7130f8219446d01461fe01bfc32928ec9
+100 0fbfd4c04f8de82efdb6c28d9ecd436c1e6bfdfe674ac153dc1a6ed4edce6532

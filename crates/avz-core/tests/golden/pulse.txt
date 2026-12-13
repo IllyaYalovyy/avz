@@ -1,6 +1,6 @@
 # Golden frame hashes for the `pulse` preset, seed 1337, synthetic features.
 # sha256 of the RGBA bytes of a 320x180 software-adapter render.
 # Regenerate: AVZ_UPDATE_GOLDEN=1 cargo test -p avz-core --test golden_frames
-0 6aa53ca63100c99e98bdeb66f6801258a94c5e8d4baa118b8a085f6105d6b919
-10 53c5b698e3df5f1652383af65a241c0c14dfcf2919029edbe866de90eca3578e
-100 b0426396d38c0ebcb1b60ca7e7286d39d32b144455ee4c2c582abf8a458be64b
+0 281d8d1a9234ada4295a492ca5bf94a2b4f7b0346439a37551fa8037b8e8f7dd
+10 51e37095c990635052dac3e8b93f3df2a90f0496867d285fc156175dcb4fc349
+100 71cfa5e25429524bb30e2d1e940531bd1f9a254cab81fcd8f907105aa5b026e7

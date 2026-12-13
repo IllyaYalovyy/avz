@@ -4,7 +4,7 @@
     {
       "name": "height",
       "type": "float",
-      "default": 0.28,
+      "default": 0.22,
       "min": 0.08,
       "max": 0.7,
       "slot": [
@@ -16,7 +16,7 @@
     {
       "name": "wind",
       "type": "float",
-      "default": 0.1,
+      "default": 0.04,
       "min": 0.0,
       "max": 0.6,
       "slot": [
@@ -40,7 +40,7 @@
     {
       "name": "thicken",
       "type": "float",
-      "default": 0.8,
+      "default": 0.4,
       "min": 0.0,
       "max": 1.0,
       "slot": [
@@ -64,7 +64,7 @@
     {
       "name": "pale",
       "type": "float",
-      "default": 0.5,
+      "default": 0.7,
       "min": 0.0,
       "max": 1.0,
       "slot": [
@@ -76,7 +76,7 @@
     {
       "name": "sway",
       "type": "float",
-      "default": 0.3,
+      "default": 0.15,
       "min": 0.0,
       "max": 2.0,
       "slot": [
@@ -88,7 +88,7 @@
     {
       "name": "brightness",
       "type": "float",
-      "default": 0.55,
+      "default": 0.35,
       "min": 0.0,
       "max": 1.5,
       "slot": [

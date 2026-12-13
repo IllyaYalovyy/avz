@@ -99,7 +99,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
     // The radius breathes with the loudness and swells softly on a hit; the
     // edge is wobbled by slow noise walking around the rim.
-    var radius = size * (0.75 + breathe * 0.35 * g.rms_env + swell * 0.2 * g.onset);
+    var radius = size * (0.9 + breathe * 0.12 * g.rms_env + swell * 0.05 * g.onset);
     let rim = vnoise(delta / max(d, 1e-4) * 2.3 + vec2<f32>(g.time * 0.11, g.seed));
     radius *= 1.0 + wobble * 0.18 * (rim - 0.5);
 
@@ -108,13 +108,15 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
     // Warm center, cooler feather, leaning with the centroid.
     let tone = mix(
-        accent(0.65 + g.centroid * 0.2),
-        accent(0.2 + g.centroid * 0.2),
+        accent(0.5 + g.centroid * 0.1),
+        accent(0.3 + g.centroid * 0.1),
         clamp(d / max(radius, 1e-4), 0.0, 1.0),
     );
 
     var color = tone * profile * brightness * (0.25 + 0.75 * g.rms_env);
     color = max(color, vec3<f32>(0.0));
+    // Roll highlights off without clipping individual color channels.
+    color /= 1.0 + max(color.r, max(color.g, color.b));
 
     let alpha = clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
     return vec4<f32>(color, alpha);

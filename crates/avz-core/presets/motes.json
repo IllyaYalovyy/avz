@@ -1,10 +1,10 @@
 {
-  "perf_hint": "two lattice layers per pixel and no textures \u2014 among the cheapest presets; the resolution is the only cost",
+  "perf_hint": "two depth layers with a 3 by 3 cell neighbourhood per pixel; on software rendering preview with `--sample 10s` before choosing full resolution",
   "params": [
     {
       "name": "density",
       "type": "float",
-      "default": 1.0,
+      "default": 0.7,
       "min": 0.2,
       "max": 2.0,
       "slot": [
@@ -16,7 +16,7 @@
     {
       "name": "size",
       "type": "float",
-      "default": 0.012,
+      "default": 0.006,
       "min": 0.003,
       "max": 0.05,
       "slot": [
@@ -28,7 +28,7 @@
     {
       "name": "drift",
       "type": "float",
-      "default": 0.05,
+      "default": 0.018,
       "min": 0.0,
       "max": 0.4,
       "slot": [
@@ -52,7 +52,7 @@
     {
       "name": "twinkle",
       "type": "float",
-      "default": 0.6,
+      "default": 0.25,
       "min": 0.0,
       "max": 2.0,
       "slot": [
@@ -64,7 +64,7 @@
     {
       "name": "tint",
       "type": "float",
-      "default": 0.3,
+      "default": 0.12,
       "min": 0.0,
       "max": 1.0,
       "slot": [
@@ -76,7 +76,7 @@
     {
       "name": "glow",
       "type": "float",
-      "default": 0.5,
+      "default": 0.3,
       "min": 0.0,
       "max": 2.0,
       "slot": [
@@ -88,7 +88,7 @@
     {
       "name": "brightness",
       "type": "float",
-      "default": 0.6,
+      "default": 0.45,
       "min": 0.0,
       "max": 1.5,
       "slot": [

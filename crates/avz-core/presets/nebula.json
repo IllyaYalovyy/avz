@@ -5,7 +5,7 @@
     {
       "name": "flow_scale",
       "type": "float",
-      "default": 2.4,
+      "default": 2.0,
       "min": 0.5,
       "max": 8.0,
       "slot": [0, 0],
@@ -14,7 +14,7 @@
     {
       "name": "turbulence",
       "type": "float",
-      "default": 1.0,
+      "default": 0.35,
       "min": 0.0,
       "max": 3.0,
       "slot": [0, 1],
@@ -23,7 +23,7 @@
     {
       "name": "trail_decay",
       "type": "float",
-      "default": 0.88,
+      "default": 0.9,
       "min": 0.0,
       "max": 0.98,
       "slot": [0, 2],
@@ -32,7 +32,7 @@
     {
       "name": "burst_strength",
       "type": "float",
-      "default": 1.0,
+      "default": 0.08,
       "min": 0.0,
       "max": 3.0,
       "slot": [0, 3],
@@ -41,7 +41,7 @@
     {
       "name": "flow_speed",
       "type": "float",
-      "default": 0.35,
+      "default": 0.1,
       "min": 0.0,
       "max": 2.0,
       "slot": [1, 0],
@@ -59,7 +59,7 @@
     {
       "name": "warp",
       "type": "float",
-      "default": 0.75,
+      "default": 1.1,
       "min": 0.0,
       "max": 2.0,
       "slot": [1, 2],
@@ -77,7 +77,7 @@
     {
       "name": "brightness",
       "type": "float",
-      "default": 1.0,
+      "default": 0.65,
       "min": 0.0,
       "max": 2.0,
       "slot": [2, 0],

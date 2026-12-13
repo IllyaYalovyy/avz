@@ -406,9 +406,9 @@ fn presets_command_lists_all_registered() {
         .assert()
         .success()
         .stdout(contains("pulse"))
-        .stdout(contains("concentric rings driven by the kick"))
+        .stdout(contains("minimal luminous rings"))
         .stdout(contains("nebula"))
-        .stdout(contains("an fbm flow field over feedback trails"));
+        .stdout(contains("layered organic clouds"));
 }
 
 /// `nebula`'s schema reaches the terminal too, perf hint and all: a preset that
@@ -439,7 +439,7 @@ fn presets_name_prints_schema_fields() {
         .stdout(contains("bass_drive"))
         .stdout(contains("float"))
         .stdout(contains("0..4"))
-        .stdout(contains("How hard the kick swells the core disc."))
+        .stdout(contains("How much the bass expands the main ring."))
         .stdout(contains("ring_count"))
         .stdout(contains("int"))
         .stdout(contains("flash"))

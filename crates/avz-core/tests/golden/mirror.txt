@@ -1,0 +1,6 @@
+# Golden frame hashes for the `mirror` preset, seed 1337, synthetic features.
+# sha256 of the RGBA bytes of a 320x180 software-adapter render.
+# Regenerate: AVZ_UPDATE_GOLDEN=1 cargo test -p avz-core --test golden_frames
+0 da7c0f2549de27807293a7a33e44eb76089f7f9d1361d0bf9a35aea69d621ac4
+10 a0d91512e5bc8a4eab93059a7e219cb4770ae259002881e79f40eb8e69e2bd4a
+100 b798fda021d62d4f33435419cfae3b6c72f7544b80239df2f86381ed00eec1b0

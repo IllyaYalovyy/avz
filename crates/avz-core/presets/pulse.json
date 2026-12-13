@@ -3,65 +3,65 @@
     {
       "name": "bass_drive",
       "type": "float",
-      "default": 1.0,
+      "default": 0.7,
       "min": 0.0,
       "max": 4.0,
       "slot": [0, 0],
-      "description": "How hard the kick swells the core disc."
+      "description": "How much the bass expands the main ring."
     },
     {
       "name": "ring_count",
       "type": "int",
-      "default": 4,
+      "default": 2,
       "min": 1,
       "max": 32,
       "slot": [0, 1],
-      "description": "Rings across the frame before the mids pack more in."
+      "description": "Number of faint companion rings outside the main ring."
     },
     {
       "name": "ring_density",
       "type": "float",
-      "default": 14.0,
+      "default": 2.0,
       "min": 0.0,
       "max": 32.0,
       "slot": [0, 2],
-      "description": "How many extra rings a loud midrange packs in."
+      "description": "How far the mids spread the companion rings."
     },
     {
       "name": "drift_speed",
       "type": "float",
-      "default": 1.0,
+      "default": 0.3,
       "min": 0.0,
       "max": 4.0,
       "slot": [0, 3],
-      "description": "How fast the low mids drift the rings outward."
+      "description": "Speed of the slow ring motion and traveling highlight."
     },
     {
       "name": "sparkle_gain",
       "type": "float",
-      "default": 1.0,
+      "default": 0.25,
       "min": 0.0,
       "max": 2.0,
       "slot": [1, 0],
-      "description": "How brightly the highs twinkle in the sparkle grid."
+      "description": "How brightly the highs lift the localized ring highlight."
     },
     {
       "name": "grain",
       "type": "float",
-      "default": 0.06,
+      "default": 0.015,
       "min": 0.0,
       "max": 0.5,
       "slot": [1, 1],
-      "description": "How much per-pixel shimmer the air band adds."
+      "description": "Strength of static fine texture on the rings, lifted by the air band."
     },
     {
       "name": "glow",
       "type": "float",
-      "default": 1.0,
+      "default": 0.45,
       "min": 0.0,
       "max": 2.0,
       "slot": [1, 2],
-      "description": "How much spectral flux glows the edge of the core."
+      "description": "Strength of the local halo, lifted by spectral flux."
     },
     {
       "name": "vignette",
@@ -75,9 +75,9 @@
     {
       "name": "flash",
       "type": "bool",
-      "default": true,
+      "default": false,
       "slot": [2, 0],
-      "description": "Whether an onset flashes the core brighter."
+      "description": "Whether an onset adds a small brightness accent to the rings."
     }
   ]
 }

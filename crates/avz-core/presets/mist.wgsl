@@ -113,15 +113,18 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
         // Denser at the ground, feathered at the ceiling.
         let settle = 1.0 - smoothstep(0.0, bank * (1.0 + 0.3 * fk), lift);
-        fog += body * settle * (0.6 - 0.15 * fk);
+        let wisp = smoothstep(0.2, 0.85, body);
+        fog += wisp * settle * (0.6 - 0.15 * fk);
     }
-    fog = clamp(fog * supply, 0.0, 1.0);
+    fog = 1.0 - exp(-fog * supply);
 
     // Fog is pale: the palette's low end whitened by `pale`.
     let tone = mix(accent(0.2 + g.centroid * 0.15), vec3<f32>(0.85), pale);
 
     var color = tone * fog * brightness * (0.25 + 0.75 * g.rms_env);
     color = max(color, vec3<f32>(0.0));
+    // Roll highlights off without clipping individual color channels.
+    color /= 1.0 + max(color.r, max(color.g, color.b));
 
     let alpha = clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
     return vec4<f32>(color, alpha);

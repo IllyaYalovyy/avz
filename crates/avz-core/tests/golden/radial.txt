@@ -1,0 +1,6 @@
+# Golden frame hashes for the `radial` preset, seed 1337, synthetic features.
+# sha256 of the RGBA bytes of a 320x180 software-adapter render.
+# Regenerate: AVZ_UPDATE_GOLDEN=1 cargo test -p avz-core --test golden_frames
+0 a13faba3076112f9c7b1ce975d84b898ecaa28d95d8f29d5f2b8238195e52501
+10 d52253eafd1d9bca8a624ea86f914e42aef4813edf0ec842fbfcb7ede25764d4
+100 ec66e63261b010709ec88a7eb9f867e1456df05a8223f9429f141f63b55bb957
