@@ -2,6 +2,12 @@
 
 Abstract music video generator. Rust CLI. mp3 in, music-reactive video out.
 
+## Video demos
+
+[![avz video demo 1](https://i.ytimg.com/vi/Hh4fcABbGKo/hqdefault.jpg)](https://youtu.be/Hh4fcABbGKo)
+
+[![avz video demo 2](https://i.ytimg.com/vi/u0yEHUFGLmU/hqdefault.jpg)](https://youtu.be/u0yEHUFGLmU)
+
 `avz` takes a valid mp3 and renders an abstract, music-driven video (H.264/AV1
 mp4) with the original audio muxed in untouched. Visuals are GPU shader presets
 (WGSL via wgpu) whose motion is driven by audio features extracted offline —
