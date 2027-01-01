@@ -44,14 +44,17 @@ jobs:
         fedora: [44, 45]
     container: fedora:${{ matrix.fedora }}
     steps:
-      - run: dnf -y install git rpm-build python3 gcc rustup pkgconf-pkg-config
+      - name: Install Fedora build tools
+        timeout-minutes: 6
+        run: dnf -y --setopt=timeout=25 --setopt=retries=2 --setopt=install_weak_deps=False install git rpm-build python3 gcc rustup pkgconf-pkg-config
       - uses: actions/checkout@v4
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Build RPM and SRPM
         run: scripts/package-rpm.sh --rpm
       - name: Install and test RPM
+        timeout-minutes: 6
         run: |
-          dnf -y install ./target/packages/x86_64/*.rpm
+          dnf -y --setopt=timeout=25 --setopt=retries=2 --setopt=install_weak_deps=False install ./target/packages/x86_64/*.rpm mesa-vulkan-drivers
           scripts/test-installed-package.sh av1
       - uses: actions/upload-artifact@v4
         with:
