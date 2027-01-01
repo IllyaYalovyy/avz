@@ -1,0 +1,43 @@
+# Version is read from the committed Cargo manifest by package-rpm.sh.
+%global debug_package %{nil}
+
+Name:           avz
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        Render music-reactive videos from MP3 audio
+License:        GPL-3.0-only AND OFL-1.1
+URL:            https://github.com/IllyaYalovyy/avz
+Source0:        %{name}-%{version}.tar.gz
+
+BuildRequires:  gcc
+BuildRequires:  rustup
+BuildRequires:  pkgconfig
+Requires:       (ffmpeg-free or ffmpeg)
+Requires:       vulkan-loader
+Recommends:     mesa-vulkan-drivers
+
+%description
+Render an MP3 as a music-reactive video with GPU shaders or software Vulkan rendering and system FFmpeg.
+
+%prep
+%autosetup
+
+%build
+# Fedora 44 and 45 build with the same compiler, independent of system Rust.
+export CARGO_HOME="$PWD/.cargo-home" RUSTUP_HOME="$PWD/.rustup-home"
+rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.100.1
+export PATH="$CARGO_HOME/bin:$PATH"
+cargo build --locked --release --package avz-cli
+
+%install
+install -Dm755 target/release/avz %{buildroot}%{_bindir}/avz
+
+%check
+%{buildroot}%{_bindir}/avz --version
+%{buildroot}%{_bindir}/avz --help
+%{buildroot}%{_bindir}/avz presets
+
+%files
+%license LICENSE assets/fonts/OFL.txt
+%doc README.md CHANGELOG.md docs/PRESETS.md
+%{_bindir}/avz

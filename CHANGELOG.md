@@ -28,6 +28,8 @@ when no API moved, because a config checked into an album repo is an API.
 
 ### Added
 
+- RPM and DEB packages for Linux, with install tests and source RPMs for Fedora COPR.
+
 - **Spectrum overlays:** `spectrum` draws a smooth frequency contour, `mirror`
   draws bars above and below a baseline, and `radial` draws a circular frequency
   display with an open center. Each has a movable, resizable transparent panel

@@ -131,6 +131,41 @@ That puts `avz` in `~/.cargo/bin`. Nothing else is vendored or downloaded at
 runtime: the presets, their schemas, and the text-card font are compiled into the
 binary, and `ffmpeg` is looked up on `PATH` before a render does any work.
 
+## Linux packages
+
+The Linux packages workflow builds and install-tests the x86-64 RPM for Fedora
+44 and 45 and the amd64 DEB on Ubuntu 24.04. It also produces source RPMs for COPR.
+Download the matching package from the [Linux packages workflow](https://github.com/IllyaYalovyy/avz/actions/workflows/packages.yml) artifacts.
+
+```sh
+sudo dnf install ./avz-*.fc45.x86_64.rpm   # use fc44 on Fedora 44
+sudo apt install ./avz_*_amd64.deb
+avz --version
+```
+
+To build from a committed checkout on Fedora, install `git`, `python3`,
+`rpm-build`, `gcc`, `rustup` and `pkgconf-pkg-config`, then run:
+
+```sh
+scripts/package-rpm.sh --rpm
+scripts/package-rpm.sh --srpm
+```
+
+COPR can build directly from the SRPM, or use the repository's custom source
+method (`.copr/Makefile`, `make_srpm`). Enable networking for the build to fetch
+Rust and the locked crates. Packages are written to `target/packages/`.
+
+To build the DEB on Ubuntu 24.04 with Rust and `cargo-deb` installed:
+
+```sh
+cargo build --locked --release --package avz-cli
+mkdir -p target/packages
+cargo deb --package avz-cli --no-build --output target/packages/
+```
+
+Fedora’s `ffmpeg-free` package may lack x264/x265. Install the full FFmpeg from
+RPM Fusion if you need those codecs. For software rendering use Mesa Vulkan.
+
 ## Performance
 
 Rendering is offline, so slow is inconvenient rather than fatal. Both halves of
